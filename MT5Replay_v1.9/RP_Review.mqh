@@ -175,8 +175,8 @@ void ReviewSetDefaults(SClosed &c,const SPos &p)
       string nm=ReviewItemName(c,k);
       if(StringFind(nm,"Target ")==0 || StringFind(nm,"Partial ")==0)
         {
-         //--- three or more planned targets / partials: the plan was worked through
-         if(nTargets>=3)
+         //--- three or more planned targets / partials together (spec 10.2)
+         if(nTargets+nParts>=3)
            {
             o=StringSubstr(o,0,k)+"2"+StringSubstr(o,k+1);
             asPlanned++;
@@ -198,7 +198,9 @@ void ReviewSetDefaults(SClosed &c,const SPos &p)
    int ov=2;
    if(bySL && c.resR<=-0.9)
       ov=0;
-   else if(partFail>0 || (planItems>0 && asPlanned<planItems))
+   else if(planItems>0 && planItems<3)
+      ov=1;                                  // fewer than three planned items: PART/FAIL
+   else if(partFail>0)
       ov=1;
    o=StringSubstr(o,0,1)+IntegerToString(ov)+StringSubstr(o,2);
    c.outc=o;

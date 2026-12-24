@@ -207,6 +207,8 @@ void PlanTfRange(int g,int &lo,int &hi)
    hi=ICT_TF_MN;
    if(g==PG_BIAS)                 // sharp candle / last leg / TM: M5 up (spec 3.2 - 3.5)
       lo=ICT_TF_M5;
+   if(g==PG_REACT)                // reaction arrays M15..MN (spec 2.1)
+      lo=ICT_TF_M15;
    if(g==PG_CONF)                 // confirmations M1..H1 (spec 2.3)
       hi=ICT_TF_H1;
    if(g==PG_TARGET)               // targets H1..MN (spec 2.4)

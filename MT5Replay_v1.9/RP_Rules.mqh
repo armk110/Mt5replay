@@ -679,8 +679,13 @@ void RuCoverTick(int i)
          return;
       if(r[last].time<g_pos[i].filled)
          return;                            // only a candle formed after the entry counts
-      bool ok=(buy ? (r[last].close<=r[last-1].open) : (r[last].close>=r[last-1].open));
-      if(!ok)
+      //--- spec 7.3.3: the new candle closes against the trade, at or beyond the open of the
+      //--- previous candle, and the previous candle was in the trade direction (so it becomes
+      //--- a block against the trade)
+      bool against=(buy ? (r[last].close<r[last].open) : (r[last].close>r[last].open));
+      bool prevSame=(buy ? (r[last-1].close>r[last-1].open) : (r[last-1].close<r[last-1].open));
+      bool beyond=(buy ? (r[last].close<=r[last-1].open) : (r[last].close>=r[last-1].open));
+      if(!(against && prevSame && beyond))
          return;
       g_pos[i].ccStage=1;
       g_pos[i].ccHi=r[last].high;

@@ -139,6 +139,28 @@ def main():
     bad += must('stop_models' in review, 'three-model comparison column')
     bad += must('PBtn("RVOK"' in panel, 'Confirm button on the REVIEW page')
 
+    print('TF ranges and the corrected rules (spec 2.1 / 2.3 / 2.4 / 7.3.3 / 10.2)')
+    bad += must('if(g==PG_REACT)' in plan and 'lo=ICT_TF_M15' in plan,
+                'reaction arrays M15..MN')
+    bad += must('if(g==PG_CONF)' in plan and 'hi=ICT_TF_H1' in plan,
+                'confirmations M1..H1')
+    for tok in ['bool against=', 'bool prevSame=', 'bool beyond=']:
+        bad += must(tok in rules, 'covering candle condition: ' + tok.strip('= '))
+    bad += must('nTargets+nParts>=3' in review, 'REVIEW counts targets + partials (spec 10.2)')
+    bad += must('planItems>0 && planItems<3' in review, 'fewer than three planned items = PART/FAIL')
+
+    print('journal completeness (spec 6.2.2)')
+    bad += must('string JournalRow(' in journal, 'row builder is separate and testable')
+    bad += must('int JournalCountFields(' in journal, 'column counter for the self-test')
+    bad += must('"not filled ("' in trade, 'a cancelled order is journaled as not filled')
+
+    print('self-test (runs inside MetaTrader)')
+    selftest = FILES['RP_SelfTest.mqh']
+    bad += must('int RpSelfTest()' in selftest, 'RpSelfTest() present')
+    bad += must('journal.csv header and row have the same column count' in selftest,
+                'self-test checks the journal column count')
+    bad += must('PBtn("SELFT"' in panel, 'Self-test button on PLAN > MANAGE')
+
     print('no leftovers of the replaced v1.7/v1.8 features')
     for token in ['PlanHas2', 'PlanRRS', 'ScnName(', 'PlanToggle2', 'RuPlanDraw', 'RuPlanUpdate',
                   'g_plan2On', 'g_openScn', 'g_showAgr', 'g_showVag', 'InpPlanTwoScenarios',

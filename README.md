@@ -23,11 +23,17 @@ symbol and simulates trading on it.
 ```
 python3 tools/mql5check.py MT5Replay_v1.9/MT5Replay.mq5
 python3 tools/spec_check.py MT5Replay_v1.9
+python3 tools/panel_check.py MT5Replay_v1.9
 ```
 
 `mql5check.py` parses the whole translation unit (the .mq5 plus every include) and
-reports unknown functions / identifiers / unbalanced blocks; `spec_check.py` asserts the
-tables and switches the specification fixes. Both are clean for v1.9.
+reports unknown functions / identifiers / argument counts / unbalanced blocks;
+`spec_check.py` asserts the tables, TF ranges and switches the specification fixes;
+`panel_check.py` proves that every panel button reaches a handler, every tooltip points at
+a real control and every edit box is read. All three are clean for v1.9.
+
+Inside MetaTrader the same rules are checked again by the built-in self-test
+(PLAN > MANAGE > "Self-test the tables and formulas", or `InpSelfTestOnStart=true`).
 
 **The EA was not compiled in MetaEditor and not run in MetaTrader 5 here** (no MQL5
 compiler in this environment). Press F7 once in MetaEditor before use.

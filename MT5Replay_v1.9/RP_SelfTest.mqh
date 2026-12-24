@@ -103,7 +103,42 @@ int RpSelfTest()
    StEq(ReviewOutcome(c,0),0,"Overall of a stopped trade = FAILED");
    StEq(ReviewOutcome(c,2),0,"the default stop of a stopped trade = FAILED");
    StEq(ReviewOutcome(c,1),1,"a target with fewer than three planned targets = PART>FAIL+REV");
-   //--- 6. helpers
+   //--- three planned items together (targets + partials) are AS PLANNED (spec 10.2)
+   SClosed c3;
+   ZeroMemory(c3);
+   c3.rDist=1.0;
+   c3.resR=2.0;
+   c3.reason="TP";
+   c3.items="Overall (whole trade)~Target 1: OB H1~Target 2: FVG H1~Partial 1: At target array H1~Stop 1: Lower-TF stop H1";
+   ReviewSetDefaults(c3,pp);
+   StEq(ReviewOutcome(c3,0),2,"three planned items, closed at TP: overall AS PLANNED");
+   StEq(ReviewOutcome(c3,2),2,"three planned items: target 2 AS PLANNED");
+   StEq(ReviewOutcome(c3,3),2,"three planned items: partial 1 AS PLANNED");
+   //--- 6. TF ranges fixed by the specification
+   int lo=0,hi=0;
+   PlanTfRange(PG_REACT,lo,hi);
+   StEq(lo,ICT_TF_M15,"reaction arrays start at M15 (spec 2.1)");
+   StEq(hi,ICT_TF_MN,"reaction arrays end at Monthly (spec 2.1)");
+   PlanTfRange(PG_CONF,lo,hi);
+   StEq(lo,ICT_TF_M1,"confirmations start at M1 (spec 2.3)");
+   StEq(hi,ICT_TF_H1,"confirmations end at H1 (spec 2.3)");
+   PlanTfRange(PG_TARGET,lo,hi);
+   StEq(lo,ICT_TF_H1,"targets start at H1 (spec 2.4)");
+   StEq(hi,ICT_TF_MN,"targets end at Monthly (spec 2.4)");
+   //--- 7. journal.csv: the header and the row must have the same number of columns
+   SPos z;
+   ZeroMemory(z);
+   z.id=1;
+   z.sym="TEST";
+   z.type=RP_BUY;
+   z.setup="OB";
+   z.notes="note, with a comma";           // a comma inside the quoted notes must not count
+   z.snap=BuildSnapshot(g_bid);
+   int hf=JournalCountFields(JournalHeader());
+   int rf=JournalCountFields(JournalRow(z,0,0.0,"selftest"));
+   StOk(hf>100,"journal.csv has more than 100 columns (got "+IntegerToString(hf)+")");
+   StEq(rf,hf,"journal.csv header and row have the same column count");
+   //--- 8. helpers
    StEq(RuParseMin("14:00",0),840,"RuParseMin 14:00 = 840");
    StOk(RuLimit()>=1,"stop limit >= 1");
    if(ArraySize(g_closed)>0)

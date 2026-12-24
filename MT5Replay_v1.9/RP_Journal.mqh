@@ -114,12 +114,10 @@ string JournalModel(const SPos &p,int m)
    return s;
   }
 
-void JournalWriteTrade(const SPos &p,datetime closeTime,double closePrice,string reason)
+//--- one journal.csv row; split from the writer so the self-test can build a row
+//--- without touching the file and compare its column count with the header
+string JournalRow(const SPos &p,datetime closeTime,double closePrice,string reason)
   {
-   JournalRotateIfOld("journal.csv",JournalHeader());
-   int h=OpenAppend("journal.csv",JournalHeader());
-   if(h==INVALID_HANDLE)
-      return;
    double R=(p.initSL>0.0 ? MathAbs(p.entry-p.initSL) : 0.0);
    double resR=(p.riskMoney>0.0 ? p.realized/p.riskMoney : 0.0);
    string orig=(p.placed!=p.filled ? "pending" : "market");
@@ -130,7 +128,7 @@ void JournalWriteTrade(const SPos &p,datetime closeTime,double closePrice,string
    s+=LotStr(p.initLots)+","+D2(p.riskPct)+","+Mn(p.riskMoney)+","+Mn(p.comm)+","+Mn(p.realized)+",";
    s+=(p.plannedRR>0.0 ? D2(p.plannedRR) : "NA")+",";
    s+=(R>0.0 ? D2(resR) : "NA")+","+(R>0.0 ? D2(p.mae/R) : "NA")+","+(R>0.0 ? D2(p.mfe/R) : "NA")+",";
-   s+=DoubleToString(((double)closeTime-(double)p.filled)/60.0,1)+",";
+   s+=DoubleToString((p.filled>0 ? ((double)closeTime-(double)p.filled)/60.0 : 0.0),1)+",";
    s+=reason+","+Px(closePrice)+","+Mn(g_balance)+","+p.partials+",";
    s+=Sanitize(p.setup)+","+p.area+","+p.bias+","+p.arrTypes+","+p.arrTfs+",";
    s+=IntegerToString(p.confCount)+","+p.confTfMax+",\""+p.notes+"\",";
@@ -149,7 +147,41 @@ void JournalWriteTrade(const SPos &p,datetime closeTime,double closePrice,string
    s+=(p.worstPx>0.0 ? Px(p.worstPx) : "NA")+","+(p.worstT>0 ? TStrS(p.worstT) : "NA")+","+
       (p.worstPx>0.0 && p.initSL>0.0 ? D2(ReviewBetterR(p)) : "NA")+","+RuNearestArray(p.worstPx)+",";
    s+=p.snap;
-   FileWriteString(h,s+"\r\n");
+   return s;
+  }
+
+//--- number of CSV columns of one line (commas outside quotes + 1, "" escapes one quote)
+int JournalCountFields(string s)
+  {
+   int n=1;
+   bool q=false;
+   int len=StringLen(s);
+   for(int i=0; i<len; i++)
+     {
+      ushort c=StringGetCharacter(s,i);
+      if(c=='"')
+        {
+         if(q && i+1<len && StringGetCharacter(s,i+1)=='"')
+           {
+            i++;
+            continue;
+           }
+         q=!q;
+         continue;
+        }
+      if(c==',' && !q)
+         n++;
+     }
+   return n;
+  }
+
+void JournalWriteTrade(const SPos &p,datetime closeTime,double closePrice,string reason)
+  {
+   JournalRotateIfOld("journal.csv",JournalHeader());
+   int h=OpenAppend("journal.csv",JournalHeader());
+   if(h==INVALID_HANDLE)
+      return;
+   FileWriteString(h,JournalRow(p,closeTime,closePrice,reason)+"\r\n");
    FileClose(h);
   }
 

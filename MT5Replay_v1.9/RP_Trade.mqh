@@ -446,6 +446,14 @@ void ClosePart(int i,double lots,double price,string reason)
 void CancelPending(int i,string reason)
   {
    EventWrite(g_pos[i].id,"cancel",TypeName(g_pos[i].type),"",g_pos[i].lots,g_pos[i].entry,0.0,reason);
+   //--- spec 6.2.2: every model must be journaled, including "not filled"
+   if(g_pos[i].nSt==0 || g_pos[i].nSt==5)
+      g_pos[i].nSt=5;
+   if(g_pos[i].aSt==0 || g_pos[i].aSt==5)
+      g_pos[i].aSt=5;
+   if(g_pos[i].vSt==0 || g_pos[i].vSt==5)
+      g_pos[i].vSt=5;
+   JournalWriteTrade(g_pos[i],SimTime(),g_pos[i].entry,"not filled ("+reason+")");
    SetMsg("#"+IntegerToString(g_pos[i].id)+" cancelled");
    RemovePos(i);
    TradeLinesRedraw();

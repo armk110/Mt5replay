@@ -10,7 +10,7 @@ The old name AGR is now AGGR everywhere.
 Bias probability: PLAN > BIAS has a probability (High / Med / Low) next to Bull / Bear. The trade management reads it (case 1, case 2 and the Covering Candle).
 PLAN v1.9 defaults (all ON in an empty plan, spec 9.3-9.9):
   Bias reasons = the six reasons: HTF Reaction Array (Daily), Sharp Candle (H1), Last Leg PDA / Internal Liquidity (H1), 3 Drives / 2 Drives (H1), TM in Bias Direction (H1), Path Clearance (H1), all Medium. Weekly/Monthly Structure is gone; Cover 75% is a detail of Sharp Candle.
-  Reaction arrays = OB, FVG, OldHL, PD/EQ, RejBlk, EQH/EQL, PropBlk (H1, Medium).
+  Reaction arrays = OB, FVG, OldHL, PD/EQ, RejBlk, EQH/EQL, PropBlk (H1, Medium); TF range M15–MN (spec 2.1).
   Confirmations = four independent MSS rows: M5 ON, M15 ON, M30 OFF, H1 OFF, all AGGR / Medium. New confirmation types start at AGGR / H1 / Medium.
   Targets = OB, FVG, OldHL, PD/EQ, RejBlk, PDH/PDL, EQH/EQL (H1, Medium, Firm, In NY window).
   Stops = Lower-TF stop (H1, Medium, Beyond liquidity); the group holds 3 items.
@@ -23,7 +23,7 @@ Covering Candle (spec 7.3) is implemented: bias not High, next target not High, 
 "CP here" button on MAIN (spec 7.4): the user says a small CP formed near the target; the suggestion follows the next target probability (High -> keep + BE, Med/Low -> close 50%).
 London / New York: the two trading windows are named London (01:30-05:30 NY) and New York (07:00-12:00 NY) on the panel, the chart and the journal (`session` column) and in the stop counter.
 Red news on the chart (spec 1.6): a red vertical line at the news and dotted lines 30 minutes before and after (`InpNewsChartMinutes`), with an independent switch on the SESSIONS page (`Red news on chart: ON/off`, default ON via `InpNewsOnChart`). It is independent of the news list of the windows.
-REVIEW (spec 10): every item gets a default outcome when the trade closes (3+ planned targets -> AS PLANNED; the default stop -> FAILED if the trade closed by its SL, else AS PLANNED; fewer than 3 planned targets/partials -> PART>FAIL+REV; a fully failed trade is never a reversal), a Confirm button (after it the items are not entered again), the better entry point (worst price after the entry, its time, the R it would have given with the same SL/TP and the nearest array) and the comparison of the three models. review.csv carries all of it.
+REVIEW (spec 10): every item gets a default outcome when the trade closes (3+ planned targets and partials together -> AS PLANNED, spec 10.2; the default stop -> FAILED if the trade closed by its SL, else AS PLANNED; fewer than 3 planned targets/partials -> PART>FAIL+REV; a fully failed trade is never a reversal), a Confirm button (after it the items are not entered again), the better entry point (worst price after the entry, its time, the R it would have given with the same SL/TP and the nearest array) and the comparison of the three models. review.csv carries all of it.
 ---
 1. Files
 File	Purpose
@@ -252,7 +252,7 @@ Reminders are state based, so they also appear after a fast-forward.
 SESSIONS page, v1.9: the two windows are named London (01:30-05:30 NY) and New York (07:00-12:00 NY). "Red news on chart: ON/off" is an independent switch (spec 1.6): ON draws a red line at every red news of the day and two dotted lines `InpNewsChartMinutes` (30) minutes before and after. It does not depend on the news list below.
 NEWS list: when you switch a window ON, the news of that window (today's NY day) are listed under it: `07:30 USD RED  CPI`. Source: the MT5 economic calendar (needs the broker's calendar data). If it is empty, `MT5Replay\news.csv` is read (`InpNewsCsv`). Level: `InpNewsLevel` 3 = red, 2 = red + orange (default), 1 = also yellow. Currencies = the two currencies of the symbol (USD for gold). Only the schedule is shown, never the result.
 news.csv format (one event per line): `2024.03.15 15:30,USD,red,CPI m/m` (server time, currency, red/orange/yellow or 3/2/1, title). A header line is ignored. Put the file into the same folder as journal.csv.
-journal.csv, v1.9 columns (after `notes`): `bias` (dir|TF|probability), `bias_probability`, `bias_reasons`, `reaction_arrays`, `confirmations`, `targets`, `stops`, `partials_plan`, `model`, `other_models`, `partial_log`, `sl_moves`, `min_rr`, `rr_ok`; then `session` (London / New York / -), `stops_in_session`, `news_in_session`, `first_target_px`, `first_target`; then the three model blocks `normal_entry, normal_sl, normal_tp, normal_result, normal_exit, normal_R, normal_traded`, the same for `aggr_*` and `vaggr_*`; then `sharp_tf, sharp_time, sharp_ohlc, sharp_origin, sharp_cover_pct, sharp_state, sharp_cross, sharp_entry`; then `better_entry_px, better_entry_time, better_entry_R, better_entry_array`; then the market snapshot. Model result = SL / TP / closed_with_trade / not_filled (- = no level). R = the move measured with that model's own stop distance as 1R. An older journal.csv with a different layout is renamed to journal_old_<date>.csv automatically.
+journal.csv, v1.9 columns (after `notes`): `bias` (dir|TF|probability), `bias_probability`, `bias_reasons`, `reaction_arrays`, `confirmations`, `targets`, `stops`, `partials_plan`, `model`, `other_models`, `partial_log`, `sl_moves`, `min_rr`, `rr_ok`; then `session` (London / New York / -), `stops_in_session`, `news_in_session`, `first_target_px`, `first_target`; then the three model blocks `normal_entry, normal_sl, normal_tp, normal_result, normal_exit, normal_R, normal_traded`, the same for `aggr_*` and `vaggr_*`; then `sharp_tf, sharp_time, sharp_ohlc, sharp_origin, sharp_cover_pct, sharp_state, sharp_cross, sharp_entry`; then `better_entry_px, better_entry_time, better_entry_R, better_entry_array`; then the market snapshot. Model result = SL / TP / closed_with_trade / not_filled (- = no level). A pending order cancelled before it fills is journaled with reason `not filled (...)` and every model marked `not_filled` (spec 6.2.2). R = the move measured with that model's own stop distance as 1R. An older journal.csv with a different layout is renamed to journal_old_<date>.csv automatically.
 Spread: the replay uses the real spread (no filter). News rule: none (list only). Both are listed as future EA items in strategy_rules_fa.md.
 PLAN page (v1.9)
 Four sub-tabs: BIAS · ENTRY · TARGET · MANAGE. Each group holds up to 16 items (Stops 3) in priority order (1 = most important) and is paged by 6 rows (`< page 1/2 >`). Every item is one row:
@@ -263,16 +263,16 @@ BIAS also has the bias direction, its TF and its probability (spec 2.2), and the
 MANAGE also has the Setup list (default Liquidity Sweep), the Notes box, "Apply plan to selected: ON/off" and "Clear whole plan".
 Clicking a long field (type, TF, reason, timing, detail, arrays) opens a picker grid; click your choice, or (not set) / (remove item), or Cancel. Short fields (probability, Firm/Low-prob, 2-option details) change on each click. The array field of a planned partial is a multi-select (click several arrays, then Done): `OB+FVG+OldHL`.
 prob = probability of success for every item: High / Med / Low (or not set). The bias probability changes the trade management (spec 7.1) and the Covering Candle.
-Up moves an item one place up; x removes it; Clear empties the group.
+Up moves an item one place up; x switches that item OFF (the row stays in the list, spec 9.1.4 / 9.1.8); Clear switches every item of the group OFF; Defaults restores the group defaults.
 M30 is in every timeframe list.
 Sub-tab	Group	Fields	TF range
-BIAS	Bias	Bull/Bear + bias TF	H1–MN
-BIAS	Bias reasons (4)	reason, TF, prob, detail	M5–MN
-ENTRY	Reaction arrays (4)	array (16 types), TF, prob	M1–MN
-ENTRY	Confirmations (4)	BOS / MSS / CHoCH, AGR/CON, TF, prob	M1–H1 (incl. M30)
-TARGET	Targets (4)	array, TF, prob, Firm / Low-prob, timing	M30–MN
+BIAS	Bias	Bull/Bear + bias TF + probability	H1–MN
+BIAS	Bias reasons (6)	reason, TF, prob, detail	M5–MN
+ENTRY	Reaction arrays (7)	array (16 types), TF, prob	M15–MN (spec 2.1)
+ENTRY	Confirmations (4 MSS rows + more)	BOS / MSS / CHoCH, Normal / AGGR / V-AGGR, TF, prob	M1–H1 (incl. M30, spec 2.3)
+TARGET	Targets (7)	array, TF, prob, Firm / Low-prob, timing	H1–MN (spec 2.4)
 MANAGE	Stops (3)	Lower-TF stop / Main pivot stop / Moved stop, TF, prob, reason	M1–MN
-MANAGE	Planned partial closes (3)	reason, TF, prob, array, planned %, planned R	M1–MN
+MANAGE	Planned partial closes (3)	reason, TF, prob, array, planned %, planned R	H1–MN
 Bias reasons (your list; tooltips show the full text):
 HTF array reaction: reaction to an array on a very high TF.
 >75% cover sharp move / No 75% cover sharp move: of the last sharp M15–D1 move. Detail = within 1–5 candles of the same TF + close > open / close > close / no close of that candle.
@@ -336,11 +336,12 @@ Fonts follow A-/A+ but no longer grow with W+; they only shrink with W-. This, p
 `InpPanelSelfCheck` (default ON) measures the built panel after every rebuild. If anything overlaps or passes the panel edge, it prints the object names to the Experts log and shows an orange "Layout check" message. Please send that log line if you ever see it.
 Self-test: PLAN > MANAGE > "Self-test the tables and formulas" runs the internal checks
 (default plan tables, ON/OFF semantics, the three model factors, the R formulas, the
-REVIEW default outcomes) and prints PASS/FAIL lines to the Experts log; your PLAN is
+REVIEW default outcomes, the TF ranges of spec 2.1 / 2.3 / 2.4 and the journal.csv column
+count of header vs row) and prints PASS/FAIL lines to the Experts log; your PLAN is
 restored afterwards. `InpSelfTestOnStart=true` runs it on every start.
 
 6. Known limitations (v1.9)
-v1.9 was NOT compiled in MetaEditor and NOT run in MetaTrader 5 in this environment (no compiler available here). It was checked with two static tools that ship with this version: `tools/mql5check.py` (functions, structs, declarations, balanced blocks, known MQL5 calls) and `tools/spec_check.py` (the defaults, lists and switches the specification fixes). Both are clean. Please press F7 once in MetaEditor; if it reports anything, send the error list.
+v1.9 was NOT compiled in MetaEditor and NOT run in MetaTrader 5 in this environment (no compiler available here). It was checked with three static tools that ship with this version: `tools/mql5check.py` (functions, structs, declarations, argument counts, balanced blocks), `tools/spec_check.py` (the defaults, lists, TF ranges and switches the specification fixes) and `tools/panel_check.py` (every panel button reaches a handler, every tooltip points at a real control, every edit box is read). All three are clean. Please press F7 once in MetaEditor; if it reports anything, send the error list.
 v1.9: the Covering Candle needs M5 bars of the replay symbol. If the replay has no M5 data yet, the rule reports nothing and simply does not fire.
 v1.9: the "sharp" test of the AGGR 50% rule = the trade reached +1R within 45 minutes of the fill, plus at least one enabled M5/M15 reaction or target array. Both parts are the reading of spec 7.2 in this EA; the specification does not fix the 45 minutes.
 v1.9: the sharp candle coverage uses closed candles only; the coverage % is the deepest retracement into the sharp candle within its next up to 5 candles.
