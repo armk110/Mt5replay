@@ -126,8 +126,8 @@ jobs:
 
   mt5-runtime:
     # Tries to run the EA's own self-test inside a real MetaTrader 5 terminal.
-    # A headless terminal has no broker account, so this step may be blocked by
-    # the login dialog; it never fails the workflow, it only reports.
+    # A headless terminal has no broker account, so the login dialog can block
+    # the start; the job only reports and never fails the workflow.
     runs-on: windows-latest
     timeout-minutes: 20
     continue-on-error: true
@@ -151,16 +151,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $mt5 = 'C:\Program Files\MetaTrader 5'
-          $inc = "$mt5\MQL5\Include\MT5Replay"
-          $scr = "$mt5\MQL5\Scripts"
+          $inc = Join-Path $mt5 'MQL5\Include\MT5Replay'
+          $scr = Join-Path $mt5 'MQL5\Scripts'
           New-Item -ItemType Directory -Force -Path $inc, $scr | Out-Null
           Copy-Item MT5Replay_v1.9\*.mqh $inc -Force
-          python tools\gen_runtime_script.py MT5Replay_v1.9 "$scr\RP_SelfTestRun.mq5"
-          $log = "$env:GITHUB_WORKSPACE\runtime_compile.log"
+          python tools\gen_runtime_script.py MT5Replay_v1.9 (Join-Path $scr 'RP_SelfTestRun.mq5')
+          $log = Join-Path $env:GITHUB_WORKSPACE 'runtime_compile.log'
           if (Test-Path $log) { Remove-Item $log -Force }
-          $p = Start-Process -FilePath "$mt5\MetaEditor64.exe" `
-                -ArgumentList '/portable', "/compile:`"$scr\RP_SelfTestRun.mq5`"", "/log:`"$log`"" `
-                -Wait -PassThru
+          $margs = @('/portable', ('/compile:"' + (Join-Path $scr 'RP_SelfTestRun.mq5') + '"'), ('/log:"' + $log + '"'))
+          $p = Start-Process -FilePath (Join-Path $mt5 'MetaEditor64.exe') -ArgumentList $margs -Wait -PassThru
+          'MetaEditor exit code: ' + $p.ExitCode
           Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 5
 
       - name: Run the terminal with the script
@@ -168,24 +168,21 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $mt5 = 'C:\Program Files\MetaTrader 5'
-          $ini = "$env:GITHUB_WORKSPACE\run.ini"
-          @"
-[Common]
-Login=
-[StartUp]
-Script=RP_SelfTestRun
-Symbol=EURUSD
-Period=M5
-"@ | Out-File -FilePath $ini -Encoding ascii
-          $proc = Start-Process -FilePath "$mt5\terminal64.exe" -ArgumentList '/portable', "/config:`"$ini`"" -PassThru
-          for ($i = 0; $i -lt 60; $i++) {
+          $ini = Join-Path $env:GITHUB_WORKSPACE 'run.ini'
+          $cfg = @('[Common]', 'Login=', '[StartUp]', 'Script=RP_SelfTestRun', 'Symbol=EURUSD', 'Period=M5')
+          $cfg | Out-File -FilePath $ini -Encoding ascii
+          Get-Content $ini
+          $proc = Start-Process -FilePath (Join-Path $mt5 'terminal64.exe') -ArgumentList @('/portable', ('/config:"' + $ini + '"')) -PassThru
+          $res = Join-Path $env:APPDATA 'MetaQuotes\Terminal\Common\Files\MT5Replay\runtime_selftest.txt'
+          $local = Join-Path $mt5 'MQL5\Files\MT5Replay\runtime_selftest.txt'
+          for ($i = 0; $i -lt 40; $i++) {
             Start-Sleep -Seconds 3
-            if (Test-Path "$mt5\MQL5\Files\..\..\Common\Files\MT5Replay\runtime_selftest.txt") { break }
-            if ($proc.HasExited) { break }
+            if ((Test-Path $res) -or (Test-Path $local)) { break }
+            if ($proc.HasExited) { 'terminal exited early with code ' + $proc.ExitCode; break }
           }
           Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
-          $res = "$env:APPDATA\MetaQuotes\Terminal\Common\Files\MT5Replay\runtime_selftest.txt"
-          if (Test-Path $res) { '--- runtime_selftest.txt ---'; Get-Content $res }
+          if (Test-Path $res) { '--- runtime_selftest.txt (common) ---'; Get-Content $res }
+          elseif (Test-Path $local) { '--- runtime_selftest.txt (local) ---'; Get-Content $local }
           else { 'no runtime_selftest.txt: the terminal did not reach the script' }
 
       - name: Collect terminal logs
@@ -193,15 +190,16 @@ Period=M5
         shell: pwsh
         run: |
           $mt5 = 'C:\Program Files\MetaTrader 5'
-          $out = "$env:GITHUB_WORKSPACE\mt5-logs"
+          $out = Join-Path $env:GITHUB_WORKSPACE 'mt5-logs'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Get-ChildItem "$mt5\MQL5\Logs\*.log" -ErrorAction SilentlyContinue |
-            Copy-Item -Destination "$out\" -Force
-          Get-ChildItem "$mt5\Logs\*.log" -ErrorAction SilentlyContinue |
-            Copy-Item -Destination "$out\" -Force
+          Get-ChildItem (Join-Path $mt5 'MQL5\Logs\*.log') -ErrorAction SilentlyContinue |
+            Copy-Item -Destination ($out + '\') -Force
+          Get-ChildItem (Join-Path $mt5 'Logs\*.log') -ErrorAction SilentlyContinue |
+            Copy-Item -Destination ($out + '\') -Force
           Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
-          Get-ChildItem "$out\*.log" -ErrorAction SilentlyContinue | ForEach-Object {
-            "=== $($_.Name) ==="; Get-Content $_.FullName -Tail 40
+          Get-ChildItem (Join-Path $out '*.log') -ErrorAction SilentlyContinue | ForEach-Object {
+            '=== ' + $_.Name + ' ==='
+            Get-Content $_.FullName -Tail 40
           }
 
       - name: Upload MT5 logs
