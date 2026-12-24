@@ -9,8 +9,11 @@ reading of the code. The workflow is `.github/workflows/mql5-compile.yml`.
 |---|---|
 | compiler | MetaEditor 5.0.0.6416 (64 bit), from the official `mt5setup.exe` |
 | command | `MetaEditor64.exe /portable /compile:"...\MQL5\Experts\MT5Replay.mq5" /log:...` |
-| result | `Result: 0 errors, 0 warnings, 14238 ms elapsed, cpu='X64 Regular'` |
-| output | `MT5Replay.ex5`, 690 812 bytes, uploaded as the `mql5-compile` artifact |
+| result | `Result: 0 errors, 0 warnings` (elapsed 11.9 s - 20.8 s across runs) |
+| output | `MT5Replay.ex5` (~690 KB), uploaded as the `mql5-compile` artifact |
+
+The `.ex5` bytes are not reproducible: MetaEditor stamps the build time into the binary,
+so size and SHA-256 differ between runs of the same sources (690 056 / 690 898 bytes seen).
 
 The whole EA (all 14 `RP_*.mqh` modules, 427 functions) compiles cleanly. The
 first CI run failed with 13 × `error 256: undeclared identifier 'en'`; the
@@ -79,3 +82,74 @@ tools/panel_check.py-> panel check OK    (36 tooltips)
 Consequence: `OnTick`, the panel, the drawing layer and the real order flow are
 compiled and linked but never executed. Everything that is exercised by
 `RpSelfTest()` and by the 28 functional checks did run for real.
+
+## 7. The 95 vs 91 question (settled)
+
+The round-3 report says "Total: 95 assertions"; every run since says 91 passed. The self-test
+file was **not** changed between those reports:
+
+| revision | `St*(` occurrences | helper definitions | internal helper calls | call sites |
+|---|---|---|---|---|
+| `efce0d1^` (round 3) | 97 | 3 | 2 | 92 |
+| `efce0d1` | 97 | 3 | 2 | 92 |
+| `63de3bf` | 97 | 3 | 2 | 92 |
+| `c77f0c1` (docs) | 97 | 3 | 2 | 92 |
+
+`RP_SelfTest.mqh` has three helper definitions (`StOk` line 13, `StEq` line 24, `StEqD`
+line 29) and each of `StEq`/`StEqD` calls `StOk` once (lines 26 and 31). 97 - 3 - 2 = **92
+real assertion call sites**. Round 3 subtracted the two internal calls but not the three
+definitions (97 - 2 = 95), which is exactly where "95" came from: a counting slip, not a
+change in the tests.
+
+One of the 92 is conditional:
+
+```mql5
+if(ArraySize(g_closed)>0)
+   StOk(ReviewItemCount(g_closed[0])>=1,"the first closed trade has REVIEW items");
+```
+
+No trade is closed during `RpSelfTest()`, so the array is empty and that line is skipped.
+Verified by instrumenting `StOk` to print every executed assertion in a throw-away copy of
+the tree: exactly **91** `[ST]` lines appear and the string "REVIEW items" appears 0 times.
+
+Authoritative counts: **92 assertion call sites, 91 executed** in the current configuration
+(91 with an empty `g_closed`, 92 once a trade has closed). Nothing was removed or renumbered
+to make the numbers agree; only this documentation was corrected.
+
+## 8. Which commit the artifacts belong to
+
+| run | commit | conclusion |
+|---|---|---|
+| 51668808386 | `4e6e3f5` (tests/tools only) | success |
+| 51668118914 | `0f3bb84` (tests) | success |
+| 51667350405 | `ba7f8f1` (ci) | success |
+| 51667017102 | `2b7f0f9` (tests) | success |
+| 51666305172 | `e0f0a3f` (ci + tests) | success |
+| 51664067907 | `63de3bf` (ci) | success |
+
+`git diff --name-only 63de3bf..HEAD -- 'MT5Replay_v1.9/*.mq5' 'MT5Replay_v1.9/*.mqh'` is
+empty, so every artifact above was produced from the EA sources that are in the branch now.
+Commits after `63de3bf` touch only `docs/`, `AGENTS.md`, `tests/mt5/` and the workflow.
+
+## 9. Headless chart attach (attempted, not achieved)
+
+A GitHub Windows runner has no interactive desktop (the job runs in session 0), so no panel
+click, drag or button press can be simulated. The one thing that can still be tried is
+loading the EA on a chart without a desktop: `ChartOpen` + `ChartApplyTemplate` with a
+template that carries the EA (`tests/mt5/RP_OpenChart.mq5`, job `mt5-chart`).
+
+Result from the terminal's Experts log (run 51668808386):
+
+```
+[Diag] diag handle=1 err=0
+[Diag] terminal=MetaTrader 5 build=6416
+[Diag] ChartOpen id=0 err=4302
+[Diag] wait 0 expert=''  ...  [Diag] wait 9 expert=''
+[Diag] done
+```
+
+`ChartOpen` refuses the custom symbol (id 0, error 4302), so the template is never applied,
+`CHART_EXPERT_NAME` stays empty and no `OnInit` runs. The custom symbol written by
+`RP_MakeSymbol` in a previous terminal process is therefore not visible to a later headless
+session. `OnInit`, `OnTick`, `OnTimer`, the panel, the drawing layer and the order flow stay
+**untested at runtime**; compiling them and passing `RpSelfTest()` is not a test of them.
