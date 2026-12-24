@@ -183,9 +183,18 @@ jobs:
             if ($proc.HasExited) { 'terminal exited early with code ' + $proc.ExitCode; break }
           }
           Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
-          if (Test-Path $res) { '--- runtime_selftest.txt (common) ---'; Get-Content $res }
-          elseif (Test-Path $local) { '--- runtime_selftest.txt (local) ---'; Get-Content $local }
-          else { 'no runtime_selftest.txt: the terminal did not reach the script' }
+          if (Test-Path $res) { '--- runtime_selftest.txt (common) ---'; Get-Content $res; $file = $res }
+          elseif (Test-Path $local) { '--- runtime_selftest.txt (local) ---'; Get-Content $local; $file = $local }
+          else { $file = '' }
+          if (-not $file) {
+            # the terminal itself could not start on this runner: report, do not fail
+            Write-Output '::warning::the MT5 terminal did not reach the self-test script'
+            exit 0
+          }
+          Copy-Item $file (Join-Path $env:GITHUB_WORKSPACE 'runtime_selftest.txt') -Force
+          $failed = (Get-Content $file | Where-Object { $_ -like 'failed=*' }) -replace 'failed=',''
+          if ([int]$failed -ne 0) { throw ("RpSelfTest failed inside MetaTrader 5: " + $failed + " assertion(s)") }
+          Write-Output '::notice::RpSelfTest ran inside MetaTrader 5 and every assertion passed'
 
       - name: Collect terminal logs
         if: always()
@@ -212,4 +221,111 @@ jobs:
           path: |
             mt5-logs/**
             runtime_compile.log
+            runtime_selftest.txt
+          if-no-files-found: warn
+
+  mt5-tester:
+    # The full EA (OnInit/OnTick) in the Strategy Tester on an offline custom
+    # symbol. A tester run needs history, so the job first builds RPTEST with a
+    # script; it reports but never fails the workflow.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MetaTrader 5 (silent)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe'
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\mt5setup.exe" -UseBasicParsing
+          Start-Process -FilePath "$env:RUNNER_TEMP\mt5setup.exe" -ArgumentList '/auto' -Wait
+          Start-Sleep -Seconds 15
+          Get-Process terminal64, metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Copy and compile EA and symbol script
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $mt5 = 'C:\Program Files\MetaTrader 5'
+          $exp = Join-Path $mt5 'MQL5\Experts\MT5Replay'
+          $scr = Join-Path $mt5 'MQL5\Scripts'
+          New-Item -ItemType Directory -Force -Path $exp, $scr | Out-Null
+          Copy-Item MT5Replay_v1.9\*.mq5 $exp -Force
+          Copy-Item MT5Replay_v1.9\*.mqh $exp -Force
+          Copy-Item tests\mt5\RP_MakeSymbol.mq5 $scr -Force
+          foreach ($src in @((Join-Path $exp 'MT5Replay.mq5'), (Join-Path $scr 'RP_MakeSymbol.mq5'))) {
+            $log = Join-Path $env:GITHUB_WORKSPACE ((Split-Path $src -Leaf) + '.log')
+            if (Test-Path $log) { Remove-Item $log -Force }
+            $margs = @('/portable', ('/compile:"' + $src + '"'), ('/log:"' + $log + '"'))
+            $p = Start-Process -FilePath (Join-Path $mt5 'MetaEditor64.exe') -ArgumentList $margs -Wait -PassThru
+            (Split-Path $src -Leaf) + ' exit ' + $p.ExitCode
+            Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 2
+          }
+
+      - name: Build the custom symbol
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $mt5 = 'C:\Program Files\MetaTrader 5'
+          $ini = Join-Path $env:GITHUB_WORKSPACE 'sym.ini'
+          @('[Common]','Login=','[StartUp]','Script=RP_MakeSymbol') | Out-File -FilePath $ini -Encoding ascii
+          $proc = Start-Process -FilePath (Join-Path $mt5 'terminal64.exe') -ArgumentList @('/portable', ('/config:"' + $ini + '"')) -PassThru
+          $res = Join-Path $env:APPDATA 'MetaQuotes\Terminal\Common\Files\MT5Replay\symbol_ready.txt'
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Seconds 3
+            if (Test-Path $res) { break }
+            if ($proc.HasExited) { break }
+          }
+          Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (Test-Path $res) { '--- symbol_ready.txt ---'; Get-Content $res } else { '::warning::custom symbol was not created' }
+
+      - name: Run the Strategy Tester with the EA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $mt5 = 'C:\Program Files\MetaTrader 5'
+          $ini = Join-Path $env:GITHUB_WORKSPACE 'tester.ini'
+          @('[Common]','Login=','[Tester]','Expert=MT5Replay\\MT5Replay','Symbol=RPTEST','Period=M5',
+            'Model=1','FromDate=2026.03.01','ToDate=2026.03.20','Optimization=0','ShutdownTerminal=1',
+            'Report=rp_tester_report') | Out-File -FilePath $ini -Encoding ascii
+          Get-Content $ini
+          $proc = Start-Process -FilePath (Join-Path $mt5 'terminal64.exe') -ArgumentList @('/portable', ('/config:"' + $ini + '"')) -PassThru
+          for ($i = 0; $i -lt 100; $i++) {
+            Start-Sleep -Seconds 5
+            if ($proc.HasExited) { 'tester terminal exited with code ' + $proc.ExitCode; break }
+          }
+          Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
+          $rep = Join-Path $mt5 'rp_tester_report.htm'
+          if (Test-Path $rep) { Copy-Item $rep (Join-Path $env:GITHUB_WORKSPACE 'rp_tester_report.htm') -Force }
+          else { '::warning::the tester produced no report' }
+
+      - name: Collect tester logs
+        if: always()
+        shell: pwsh
+        run: |
+          $mt5 = 'C:\Program Files\MetaTrader 5'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'tester-logs'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($p in @((Join-Path $mt5 'Tester\logs\*.log'), (Join-Path $mt5 'MQL5\Logs\*.log'), (Join-Path $mt5 'Logs\*.log'))) {
+            Get-ChildItem $p -ErrorAction SilentlyContinue | Copy-Item -Destination ($out + '\') -Force
+          }
+          Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
+          Get-ChildItem (Join-Path $out '*.log') -ErrorAction SilentlyContinue | ForEach-Object {
+            '=== ' + $_.Name + ' ==='
+            Get-Content $_.FullName -Tail 30
+          }
+
+      - name: Upload tester evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mt5-tester
+          path: |
+            tester-logs/**
+            rp_tester_report.htm
+            MT5Replay.mq5.log
+            RP_MakeSymbol.mq5.log
           if-no-files-found: warn
