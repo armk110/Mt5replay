@@ -42,14 +42,21 @@ void OnStart()
 
 
 def inputs_from_mq5(path):
+    """The enums and input declarations of MT5Replay.mq5 - everything before the
+    first #include, without the #property lines the script sets itself."""
     lines = []
     with open(path, encoding='utf-8') as fh:
         for line in fh:
             stripped = line.strip()
-            if line[:1] in (' ', '\\t') and stripped.startswith('input '):
-                lines.append(stripped)
-            elif stripped.startswith('input '):
-                lines.append(stripped)
+            if stripped.startswith('#include'):
+                break
+            if stripped.startswith('#property'):
+                continue
+            lines.append(line.rstrip())
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
     return lines
 
 
