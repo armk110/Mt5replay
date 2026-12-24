@@ -123,6 +123,7 @@ struct SPlanSlot
    int               b;
    int               c;
    int               d;
+   int               en;      // 1 = the item is ON, 0 = switched off but still in the row (spec 9.1)
   };
 
 //--- v1.9: functions of RP_Rules.mqh used by files included before it

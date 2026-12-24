@@ -646,7 +646,7 @@ def check_identifiers(unit, norm):
 
 
 def check_members(unit, norm):
-    for m in re.finditer(r'(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)', norm):
+    for m in re.finditer(r'(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)', norm):
         var, member = m.group(1), m.group(2)
         types = unit.vartypes.get(var)
         if not types:
