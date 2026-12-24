@@ -19,7 +19,7 @@ void OnStart()
   {
    g_diag=FileOpen("MT5Replay\\diag.txt",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON);
    Diag("diag handle="+IntegerToString(g_diag)+" err="+IntegerToString(GetLastError()));
-   Diag("terminal="+TerminalInfoString(TERMINAL_NAME)+" build="+TerminalInfoString(TERMINAL_BUILD));
+   Diag("terminal="+TerminalInfoString(TERMINAL_NAME)+" build="+IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
    long id=ChartOpen("RPTEST",PERIOD_M5);
    Diag("ChartOpen id="+IntegerToString(id)+" err="+IntegerToString(GetLastError()));
    if(id>0)
