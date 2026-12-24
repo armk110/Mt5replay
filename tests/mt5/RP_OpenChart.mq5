@@ -16,7 +16,7 @@ void OnStart()
      {
       Sleep(3000);
       expert=ChartGetString(id,CHART_EXPERT_NAME);
-      Print("[OpenChart] wait ",i," expert='",expert,"' bars=",Bars(id));
+      Print("[OpenChart] wait ",i," expert='",expert,"' bars=",Bars("RPTEST",PERIOD_M5));
       if(expert!="")
          break;
      }
