@@ -85,6 +85,18 @@ int RpSelfTest()
    StEqD(RuScnR(t,99.0,98.5),-1.5,"buy R: exit 98.5 = -1.5R");
    t.type=RP_SELL;
    StEqD(RuScnR(t,101.0,98.0),2.0,"sell R: entry 100, SL 101, exit 98 = +2R");
+   //--- spec 6.2.2: a what-if model is measured from its own entry and its own stop
+   t.type=RP_BUY;
+   t.nEn=101.0;
+   t.nSL=99.5;
+   StEqD(RuScnEntry(t,RP_M_NORMAL),101.0,"RuScnEntry returns the entry of the model");
+   StEqD(RuScnRAt(t,RuScnEntry(t,RP_M_NORMAL),99.5,102.0),1.0/1.5,"model R: (102-101)/(101-99.5) = +0.67R");
+   StEqD(RuScnRAt(t,RuScnEntry(t,RP_M_NORMAL),99.5,99.5),-1.0,"model R: the model stop is -1R of that model");
+   SPos t2;
+   ZeroMemory(t2);
+   t2.entry=100.0;
+   t2.type=RP_BUY;
+   StEqD(RuScnEntry(t2,RP_M_AGGR),100.0,"a model without its own entry falls back to the trade entry");
    //--- 5. REVIEW default outcomes (spec 10.2)
    SClosed c;
    ZeroMemory(c);
@@ -159,6 +171,73 @@ int RpSelfTest()
    StEq(JournalCountFields("a,b,\"c,d\",e"),4,"JournalCountFields: quoted comma does not split a field");
    StEq(JournalCountFields("a,b,c"),3,"JournalCountFields: three plain fields");
    StEq(JournalCountFields(""),1,"JournalCountFields: an empty line is one field");
+   //--- 8b. an order that never filled has no snapshot: the row still keeps the header layout
+   SPos z2;
+   ZeroMemory(z2);
+   z2.id=2;
+   z2.sym="TEST";
+   z2.type=RP_SELL;
+   z2.placed=1700000000;
+   z2.filled=0;
+   z2.snap="";
+   StEq(JournalCountFields(SnapshotNA()),hf,"SnapshotNA fills exactly the snapshot columns");
+   StEq(JournalCountFields(JournalRow(z2,0,0.0,"not filled (selftest)")),hf,
+        "a cancelled order (no snapshot) keeps the journal column count");
+   //--- no R, no MAE and no MFE for an order that never filled
+   string rowNoFill=JournalRow(z2,0,0.0,"not filled");
+   string parts[];
+   int nf=StringSplit(rowNoFill,',',parts);
+   StOk(nf>20 && parts[18]=="NA","result_R is NA for a never filled order");
+   StOk(nf>20 && parts[19]=="NA","mae_R is NA for a never filled order");
+   //--- a quote in notes never breaks the CSV
+   SPos z3;
+   ZeroMemory(z3);
+   z3.id=3;
+   z3.notes="say \"hi\" now";
+   z3.snap="";
+   StEq(JournalCountFields(JournalRow(z3,0,0.0,"q")),hf,"a quote inside notes keeps the column count");
+   StOk(StringFind(JournalRow(z3,0,0.0,"q"),"say 'hi' now")>0,"JQ turns the quote into a single quote");
+   //--- 8b2. review.csv: header and row must have the same number of columns
+   SClosed rv;
+   ZeroMemory(rv);
+   rv.id=7;
+   rv.sym="TEST";
+   rv.dir=1;
+   rv.reason="manual, with a comma";
+   rv.items="Overall (whole trade)~Target 1: OB H1~Target 2: FVG H1~Partial 1: At target array H1";
+   rv.rDist=1.0;
+   rv.resR=1.5;
+   rv.scn="Normal";
+   rv.betterPx=1.2;
+   rv.betterArr="H4 FVG+";
+   rv.stopModels="(analysis) Normal SL 1.0";
+   ReviewSetDefaults(rv,pp);
+   int rhf=JournalCountFields(ReviewHeader());
+   StEq(JournalCountFields(ReviewRow(rv)),rhf,"review.csv header and row have the same column count");
+   StOk(StringFind(ReviewRow(rv),",manual  with a comma,")>0,"a comma in the reason is removed from review.csv");
+   //--- 8c. DST switches at 02:00 local on the transition Sunday (US) / 01:00 (EU)
+   StOk(!TzUsDst(StringToTime("2026.03.08 01:59")),"US DST: not yet at 01:59 on the second Sunday of March");
+   StOk(TzUsDst(StringToTime("2026.03.08 02:00")),"US DST: active from 02:00 on the second Sunday of March");
+   StOk(!TzUsDst(StringToTime("2026.03.07 12:00")),"US DST: off the day before the switch");
+   StOk(TzUsDst(StringToTime("2026.11.01 01:59")),"US DST: still active at 01:59 on the first Sunday of November");
+   StOk(!TzUsDst(StringToTime("2026.11.01 02:00")),"US DST: off from 02:00 on the first Sunday of November");
+   StOk(TzUsDst(StringToTime("2026.06.15 12:00")),"US DST: active in June");
+   StOk(!TzUsDst(StringToTime("2026.01.15 12:00")),"US DST: off in January");
+   StOk(!TzEuDst(StringToTime("2026.03.29 00:59")),"EU DST: not yet at 00:59 on the last Sunday of March");
+   StOk(TzEuDst(StringToTime("2026.03.29 01:00")),"EU DST: active from 01:00 on the last Sunday of March");
+   StOk(TzEuDst(StringToTime("2026.10.25 00:59")),"EU DST: still active at 00:59 on the last Sunday of October");
+   StOk(!TzEuDst(StringToTime("2026.10.25 01:00")),"EU DST: off from 01:00 on the last Sunday of October");
+   //--- the NY windows are mapped through the server offset (winter GMT+2 / summer GMT+3 feed)
+   STzConfig tc;
+   tc.winterOffset=2;
+   tc.dstMode=TZ_DST_US;
+   MqlDateTime tds;
+   TimeToStruct(TzServerToNY(tc,StringToTime("2026.06.10 08:30")),tds);
+   StEq(tds.hour*60+tds.min,90,"summer: server 08:30 on a GMT+3 feed is 01:30 New York");
+   TimeToStruct(TzServerToNY(tc,StringToTime("2026.01.14 08:30")),tds);
+   StEq(tds.hour*60+tds.min,90,"winter: server 08:30 on a GMT+2 feed is 01:30 New York");
+   TimeToStruct(TzServerToNY(tc,StringToTime("2026.01.14 13:30")),tds);
+   StEq(tds.hour*60+tds.min,6*60+30,"winter: server 13:30 is 06:30 New York (London window closed, NY window not open)");
    //--- 9. helpers
    StEq(RuParseMin("14:00",0),840,"RuParseMin 14:00 = 840");
    StOk(RuLimit()>=1,"stop limit >= 1");

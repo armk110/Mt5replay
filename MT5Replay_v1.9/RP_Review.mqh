@@ -141,7 +141,7 @@ string ReviewModelsText(const SPos &p)
       bool traded=(m==RP_M_NORMAL ? p.nTraded : (m==RP_M_AGGR ? p.aTraded : p.vTraded));
       r+=(r=="" ? "" : " | ")+ModelName(m)+" SL "+(sl>0.0 ? Px(sl) : "-")+" TP "+(tp>0.0 ? Px(tp) : "-")+
          " "+RuScnResult(st)+(ex>0.0 ? " exit "+Px(ex) : "")+
-         " R "+(sl>0.0 && ex>0.0 ? D2(RuScnR(p,sl,ex)) : "NA")+
+         " R "+(sl>0.0 && ex>0.0 ? D2(RuScnRAt(p,RuScnEntry(p,m),sl,ex)) : "NA")+
          (traded ? " (traded)" : " (analysis)");
      }
    return Sanitize(r);
@@ -393,45 +393,50 @@ void ClosedLoad()
    FileClose(h);
   }
 
+//--- review.csv columns (split from the writer so the self-test can count them)
+string ReviewHeader()
+  {
+   return "id,symbol,direction,model,close_time,close_reason,result_R,after_close_R_auto,after_close_status,"+
+          "tp_reached_after_close,extra_R_final,extra_R_source,overall,confirmed,item_results,"+
+          "better_entry_px,better_entry_time,better_entry_R,better_entry_array,stop_models";
+  }
+
+//--- one review.csv row
+string ReviewRow(const SClosed &c)
+  {
+   int ov=ReviewOutcome(c,0);
+   string items="";
+   int ni=ReviewItemCount(c);
+   for(int k=1; k<ni; k++)
+     {
+      int o=ReviewOutcome(c,k);
+      items+=(items=="" ? "" : ";")+ReviewItemName(c,k)+"="+(o>=0 ? g_lOutcome[o] : "-");
+     }
+   bool hasR=(c.rDist>0.0);
+   return IntegerToString(c.id)+","+c.sym+","+(c.dir>0 ? "BUY" : "SELL")+","+
+          (c.scn=="" ? "-" : c.scn)+","+TStrS(c.closeT)+","+Sanitize(c.reason)+","+
+          (hasR ? D2(c.resR) : "NA")+","+(hasR ? D2(ReviewAutoR(c)) : "NA")+","+
+          (c.trk ? "tracking" : Sanitize(c.trkEnd))+","+
+          (c.tpPx>0.0 ? (c.tpAfter ? "YES" : "NO") : "NA")+","+
+          (hasR || c.xrUser ? D2(ReviewExtraR(c)) : "NA")+","+(c.xrUser ? "user" : "auto")+","+
+          (ov>=0 ? g_lOutcome[ov] : "-")+","+(c.confirmed ? "yes" : "no")+","+
+          (items=="" ? "-" : Sanitize(items))+","+
+          (c.betterPx>0.0 ? Px(c.betterPx) : "NA")+","+
+          (c.betterT>0 ? TStrS(c.betterT) : "NA")+","+
+          (c.betterPx>0.0 ? D2(c.betterR) : "NA")+","+
+          (c.betterArr=="" ? "-" : c.betterArr)+","+
+          (c.stopModels=="" ? "-" : c.stopModels);
+  }
+
 //--- review.csv: one row per closed trade, rewritten on every change (Excel can stay closed)
 void ReviewWriteCsv()
   {
-   int h=FileOpen(RP_FOLDER+"review.csv",FILE_WRITE|FILE_TXT|FILE_ANSI|FileFlagsCommon());
-   if(h==INVALID_HANDLE)
-     {
-      Print("[Replay] cannot write review.csv (open in Excel?), error ",GetLastError());
-      return;
-     }
-   FileWriteString(h,"id,symbol,direction,model,close_time,close_reason,result_R,after_close_R_auto,after_close_status,"+
-                   "tp_reached_after_close,extra_R_final,extra_R_source,overall,confirmed,item_results,"+
-                   "better_entry_px,better_entry_time,better_entry_R,better_entry_array,stop_models\r\n");
+   string body=ReviewHeader()+"\r\n";
    int n=ArraySize(g_closed);
    for(int i=0; i<n; i++)
-     {
-      int ov=ReviewOutcome(g_closed[i],0);
-      string items="";
-      int ni=ReviewItemCount(g_closed[i]);
-      for(int k=1; k<ni; k++)
-        {
-         int o=ReviewOutcome(g_closed[i],k);
-         items+=(items=="" ? "" : ";")+ReviewItemName(g_closed[i],k)+"="+(o>=0 ? g_lOutcome[o] : "-");
-        }
-      bool hasR=(g_closed[i].rDist>0.0);
-      string s=IntegerToString(g_closed[i].id)+","+g_closed[i].sym+","+(g_closed[i].dir>0 ? "BUY" : "SELL")+","+
-               (g_closed[i].scn=="" ? "-" : g_closed[i].scn)+","+TStrS(g_closed[i].closeT)+","+g_closed[i].reason+","+
-               (hasR ? D2(g_closed[i].resR) : "NA")+","+(hasR ? D2(ReviewAutoR(g_closed[i])) : "NA")+","+
-               (g_closed[i].trk ? "tracking" : Sanitize(g_closed[i].trkEnd))+","+
-               (g_closed[i].tpPx>0.0 ? (g_closed[i].tpAfter ? "YES" : "NO") : "NA")+","+
-               (hasR || g_closed[i].xrUser ? D2(ReviewExtraR(g_closed[i])) : "NA")+","+(g_closed[i].xrUser ? "user" : "auto")+","+
-               (ov>=0 ? g_lOutcome[ov] : "-")+","+(g_closed[i].confirmed ? "yes" : "no")+","+(items=="" ? "-" : items)+","+
-               (g_closed[i].betterPx>0.0 ? Px(g_closed[i].betterPx) : "NA")+","+
-               (g_closed[i].betterT>0 ? TStrS(g_closed[i].betterT) : "NA")+","+
-               (g_closed[i].betterPx>0.0 ? D2(g_closed[i].betterR) : "NA")+","+
-               (g_closed[i].betterArr=="" ? "-" : g_closed[i].betterArr)+","+
-               (g_closed[i].stopModels=="" ? "-" : g_closed[i].stopModels);
-      FileWriteString(h,s+"\r\n");
-     }
-   FileClose(h);
+      body+=ReviewRow(g_closed[i])+"\r\n";
+   if(!SaveTextAtomic("review.csv",body))
+      Print("[Replay] cannot write review.csv (open in Excel?), error ",GetLastError());
   }
 
 //--- REVIEW page helpers

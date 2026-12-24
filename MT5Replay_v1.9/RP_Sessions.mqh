@@ -56,6 +56,8 @@ int TzLastSunday(int year,int month)
    return d;
   }
 
+//--- DST switches at 02:00 local on the transition Sunday, not at midnight:
+//--- the hour is compared too, so the session windows of that one day are right
 bool TzUsDst(datetime t)
   {
    MqlDateTime dt;
@@ -63,12 +65,19 @@ bool TzUsDst(datetime t)
    if(dt.mon>3 && dt.mon<11)
       return true;
    if(dt.mon==3)
-      return (dt.day>=TzNthSunday(dt.year,3,2));
+     {
+      int d=TzNthSunday(dt.year,3,2);
+      return (dt.day>d || (dt.day==d && dt.hour>=2));
+     }
    if(dt.mon==11)
-      return (dt.day<TzNthSunday(dt.year,11,1));
+     {
+      int d=TzNthSunday(dt.year,11,1);
+      return (dt.day<d || (dt.day==d && dt.hour<2));
+     }
    return false;
   }
 
+//--- EU switch is 01:00 UTC on the last Sunday (02:00 / 03:00 local on a GMT+2/+3 feed)
 bool TzEuDst(datetime t)
   {
    MqlDateTime dt;
@@ -76,9 +85,15 @@ bool TzEuDst(datetime t)
    if(dt.mon>3 && dt.mon<10)
       return true;
    if(dt.mon==3)
-      return (dt.day>=TzLastSunday(dt.year,3));
+     {
+      int d=TzLastSunday(dt.year,3);
+      return (dt.day>d || (dt.day==d && dt.hour>=1));
+     }
    if(dt.mon==10)
-      return (dt.day<TzLastSunday(dt.year,10));
+     {
+      int d=TzLastSunday(dt.year,10);
+      return (dt.day<d || (dt.day==d && dt.hour<1));
+     }
    return false;
   }
 

@@ -1173,16 +1173,17 @@ void PlanConfirm()
       g_modelLots[m]=lots;
       g_modelRisk[m]=risk;
      }
-   string alt="";
-   for(int m=0; m<RP_NMODEL; m++)
-      if(g_modelEn[m]>0.0)
-         alt+=(alt=="" ? "" : "; ")+PlanScnText(m);
    int opened=0;
    string lastErr="";
    for(int m=0; m<RP_NMODEL; m++)
      {
       if(!g_modelOn[m])
          continue;
+      //--- spec 6.2.2: the journal of each trade carries the plans of the OTHER models
+      string alt="";
+      for(int q=0; q<RP_NMODEL; q++)
+         if(q!=m && g_modelEn[q]>0.0)
+            alt+=(alt=="" ? "" : "; ")+PlanScnText(q);
       if(OpenOrder(g_planDir,g_planPending,en[m],sl[m],tp[m],ModelName(m),alt))
          opened++;
       else

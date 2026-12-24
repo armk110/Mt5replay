@@ -38,6 +38,7 @@ BUILTIN_FUNCS = {
     'StringToLower', 'StringGetCharacter', 'StringSetCharacter', 'StringToDouble',
     'StringToInteger', 'StringConcatenate', 'StringTrim', 'StringInit',
     'IntegerToString', 'DoubleToString', 'TimeToString', 'CharToString',
+    'StringToTime',
     'CharArrayToString', 'StringToCharArray', 'StringGetCharacter',
     'ColorToString', 'StringToColor', 'EnumToString', 'StringBufferLen',
     # arrays
@@ -68,6 +69,7 @@ BUILTIN_FUNCS = {
     # files
     'FileOpen', 'FileClose', 'FileWriteString', 'FileWrite', 'FileReadString',
     'FileReadNumber', 'FileIsEnding', 'FileIsLineEnding', 'FileSeek',
+    'FileReadArray', 'FileWriteArray', 'FileReadStruct', 'FileWriteStruct',
     'FileSize', 'FileMove', 'FileCopy', 'FileDelete', 'FileIsExist',
     'FileFlush', 'FileTell', 'FileReadStruct', 'FileWriteStruct',
     'FolderCreate', 'FolderDelete',

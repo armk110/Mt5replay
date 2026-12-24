@@ -9,6 +9,8 @@ Checks, without MetaEditor:
   * every handler prefix matches a created button id or a dynamic id family
   * every tooltip points at a created control (or a dynamic family)
   * every edit box with a literal id is read somewhere (ReadEdit / ENDEDIT)
+  * every handler branch that changes the PLAN applies it to the selected trade
+    (spec 9.10: "every PLAN change is copied to the selected position")
 
 Ids built from variables (`PBtnId(g,s,6)`, `"ACELL"+...`, `"TREM"+...`) are
 dynamic families: they are detected from the literal prefix that is
@@ -112,6 +114,50 @@ def main():
         uses = len(re.findall(r'"%s"' % re.escape(e), src)) + len(re.findall(r'"RP_E_%s"' % re.escape(e), src))
         if uses < 2:
             problems.append('edit box %-14s is created but never read' % e)
+
+    # spec 9.10: "every PLAN change is copied into the selected open position / order"
+    # two views: one top-level handler branch, and the innermost braced block of a call
+    plan_mutators = ('PlanSetField(', 'PlanSlotDel(', 'PlanSlotUp(', 'PlanClearAll(', 'PlanClearGroup(',
+                     'PlanDefaults(', 'PlanAdd(', 'PlanCycle(')
+    body = handler_body(src)
+    branch_re = re.compile(r'\n   (?:else )?if\s*\(')
+    cuts = [m.start() for m in branch_re.finditer(body)]
+    segs = [body[a:b] for a, b in zip(cuts, cuts[1:] + [len(body)])]
+    for seg in segs:
+        if not any(m in seg for m in plan_mutators) or 'PlanApplyToSelected()' in seg:
+            continue
+        head = seg.strip().split('\n')[0][:60]
+        problems.append('PLAN change without PlanApplyToSelected (spec 9.10): %s' % head)
+    # innermost braced block of each plan call
+    for m in re.finditer('|'.join(re.escape(x) for x in plan_mutators), body):
+        depth = 0
+        open_at = -1
+        for i in range(m.start(), -1, -1):
+            c = body[i]
+            if c == '}':
+                depth += 1
+            elif c == '{':
+                if depth == 0:
+                    open_at = i
+                    break
+                depth -= 1
+        if open_at < 0:
+            continue
+        depth = 0
+        close_at = -1
+        for i in range(open_at, len(body)):
+            c = body[i]
+            if c == '{':
+                depth += 1
+            elif c == '}':
+                depth -= 1
+                if depth == 0:
+                    close_at = i
+                    break
+        block = body[open_at:close_at + 1] if close_at > 0 else ''
+        if block and 'PlanApplyToSelected()' not in block:
+            first = block.replace('\n', ' ')[:60]
+            problems.append('PLAN call in a block without PlanApplyToSelected: %s' % first)
 
     print('panel check: %s' % os.path.join(folder, 'RP_Panel.mqh'))
     print('  literal buttons           : %d' % len(buttons))

@@ -1985,7 +1985,10 @@ bool HandleButton(string name)
                  }
               }
             else if(f==6)
+              {
                PlanSlotUp(g,sl);
+               PlanApplyToSelected();
+              }
             else if(f==7)
               {
                if(g_ps[i].a>=0 && g_ps[i].en!=0)
@@ -2043,6 +2046,7 @@ bool HandleButton(string name)
             PlanSlotDel(g_pkG,g_pkS);
          else
             PlanSetField(g_pkG,g_pkS,g_pkF,-1);
+         PlanApplyToSelected();
         }
       g_pkG=-1;
       rebuild=true;
@@ -2090,6 +2094,7 @@ bool HandleButton(string name)
      {
       PlanClearAll();
       SetMsg("Plan cleared");
+      PlanApplyToSelected();
       rebuild=true;
      }
    else if(StringFind(id,"TG")==0 && StringLen(id)>=4)

@@ -35,15 +35,38 @@ int ClampInt(long v,int lo,int hi)
    return (int)v;
   }
 
-void SaveAccount()
+//--- settings and account files are written to a temporary file first and then renamed,
+//--- so a crash in the middle of a write never leaves a truncated state or account file
+bool SaveTextAtomic(string name,string body)
   {
-   int h=FileOpen(RP_FOLDER+"account.txt",FILE_WRITE|FILE_TXT|FILE_ANSI|FileFlagsCommon());
+   string tmp=name+".tmp";
+   int h=FileOpen(RP_FOLDER+tmp,FILE_WRITE|FILE_TXT|FILE_ANSI|FileFlagsCommon());
+   if(h!=INVALID_HANDLE)
+     {
+      FileWriteString(h,body);
+      FileClose(h);
+      ResetLastError();
+      if(FileMove(RP_FOLDER+tmp,FileFlagsCommon(),RP_FOLDER+name,FileFlagsCommon()|FILE_REWRITE))
+         return true;
+      Print("[Replay] cannot replace ",name," error ",GetLastError());
+      FileDelete(RP_FOLDER+tmp,FileFlagsCommon());
+     }
+   //--- fallback: write in place (e.g. the data folder refuses the rename)
+   h=FileOpen(RP_FOLDER+name,FILE_WRITE|FILE_TXT|FILE_ANSI|FileFlagsCommon());
    if(h==INVALID_HANDLE)
      {
-      Print("[Replay] cannot save account, error ",GetLastError());
-      return;
+      Print("[Replay] cannot save ",name," error ",GetLastError());
+      return false;
      }
-   FileWriteString(h,"ACC|"+D8(g_balance)+"|"+IntegerToString(g_nextId)+"|"+IntegerToString(g_selId)+"\r\n");
+   FileWriteString(h,body);
+   FileClose(h);
+   return true;
+  }
+
+void SaveAccount()
+  {
+   string body="";
+   body+=("ACC|"+D8(g_balance)+"|"+IntegerToString(g_nextId)+"|"+IntegerToString(g_selId)+"\r\n");
    int n=ArraySize(g_pos);
    for(int i=0; i<n; i++)
      {
@@ -71,9 +94,9 @@ void SaveAccount()
                IntegerToString(g_pos[i].ccStage)+"|"+D8(g_pos[i].ccHi)+"|"+D8(g_pos[i].ccLo)+"|"+D8(g_pos[i].ccClose)+"|"+
                IntegerToString((long)g_pos[i].ccBar)+"|"+IntegerToString(g_pos[i].ccDir)+"|"+
                IntegerToString(g_pos[i].r1Sec)+"|END";
-      FileWriteString(h,s+"\r\n");
+      body+=(s+"\r\n");
      }
-   FileClose(h);
+   SaveTextAtomic("account.txt",body);
   }
 
 void LoadAccount()
@@ -262,9 +285,7 @@ void LoadAccount()
 //--- settings + replay position
 void SaveState()
   {
-   int h=FileOpen(RP_FOLDER+"state.txt",FILE_WRITE|FILE_TXT|FILE_ANSI|FileFlagsCommon());
-   if(h==INVALID_HANDLE)
-      return;
+   string body="";
    string vis="";
    for(int k=0; k<ICT_KINDS; k++)
       for(int t=0; t<ICT_NTF; t++)
@@ -272,65 +293,65 @@ void SaveState()
    string sess="";
    for(int i=0; i<RP_NSESS; i++)
       sess+=(g_sessOn[i] ? "1" : "0");
-   FileWriteString(h,"src="+g_src+"\r\n");
-   FileWriteString(h,"sim="+IntegerToString(g_simMsc)+"\r\n");
-   FileWriteString(h,"speed="+IntegerToString(g_speedIdx)+"\r\n");
-   FileWriteString(h,"steptf="+IntegerToString(g_stepTfIdx)+"\r\n");
-   FileWriteString(h,"risk="+D8(g_riskPct)+"\r\n");
-   FileWriteString(h,"lots="+D8(g_manualLots)+"\r\n");
-   FileWriteString(h,"manual="+(g_manualMode ? "1" : "0")+"\r\n");
-   FileWriteString(h,"slpts="+D8(g_slPts)+"\r\n");
-   FileWriteString(h,"rr="+D8(g_rr)+"\r\n");
-   FileWriteString(h,"rr_in="+DoubleToString(InpDefaultTP_R,2)+"\r\n");
-   FileWriteString(h,"cpct="+D8(g_customPct)+"\r\n");
-   FileWriteString(h,"setup="+IntegerToString(g_setupIdx)+"\r\n");
+   body+=("src="+g_src+"\r\n");
+   body+=("sim="+IntegerToString(g_simMsc)+"\r\n");
+   body+=("speed="+IntegerToString(g_speedIdx)+"\r\n");
+   body+=("steptf="+IntegerToString(g_stepTfIdx)+"\r\n");
+   body+=("risk="+D8(g_riskPct)+"\r\n");
+   body+=("lots="+D8(g_manualLots)+"\r\n");
+   body+=("manual="+(g_manualMode ? "1" : "0")+"\r\n");
+   body+=("slpts="+D8(g_slPts)+"\r\n");
+   body+=("rr="+D8(g_rr)+"\r\n");
+   body+=("rr_in="+DoubleToString(InpDefaultTP_R,2)+"\r\n");
+   body+=("cpct="+D8(g_customPct)+"\r\n");
+   body+=("setup="+IntegerToString(g_setupIdx)+"\r\n");
    //--- v1.3: 8-TF layout (M1,M5,M15..MN) is saved under new keys "area8/arr8/vis8"
-   FileWriteString(h,"area8="+IntegerToString(g_areaIdx)+"\r\n");
-   FileWriteString(h,"bias="+IntegerToString(g_biasIdx)+"\r\n");
-   FileWriteString(h,"notes="+Sanitize(g_notes)+"\r\n");
+   body+=("area8="+IntegerToString(g_areaIdx)+"\r\n");
+   body+=("bias="+IntegerToString(g_biasIdx)+"\r\n");
+   body+=("notes="+Sanitize(g_notes)+"\r\n");
    //--- v1.7 plan (9-TF indices: M1,M5,M15,M30,H1,H4,D1,W1,MN)
-   FileWriteString(h,"plan7="+PlanSave()+"\r\n");
-   FileWriteString(h,"biasdir="+IntegerToString(g_bDir)+"\r\n");
-   FileWriteString(h,"biastf9="+IntegerToString(g_bTf)+"\r\n");
-   FileWriteString(h,"plantab="+IntegerToString(g_planTab)+"\r\n");
-   FileWriteString(h,"biasprob="+IntegerToString(g_bProb)+"\r\n");
-   FileWriteString(h,"models="+(g_modelOn[RP_M_NORMAL] ? "1" : "0")+(g_modelOn[RP_M_AGGR] ? "1" : "0")+(g_modelOn[RP_M_VAGGR] ? "1" : "0")+"\r\n");
-   FileWriteString(h,"autorun="+(g_autoRun ? "1" : "0")+"\r\n");
-   FileWriteString(h,"applyplan="+(g_applyPlan ? "1" : "0")+"\r\n");
-   FileWriteString(h,"newschart="+(g_newsOnChart ? "1" : "0")+"\r\n");
-   FileWriteString(h,"sharptf="+g_shTopTf+"\r\n");
-   FileWriteString(h,"sharptime="+g_shTopTime+"\r\n");
-   FileWriteString(h,"sharpohlc="+g_shTopOhlc+"\r\n");
-   FileWriteString(h,"sharporigin="+Sanitize(g_shTopOrigin)+"\r\n");
-   FileWriteString(h,"sharpcover="+D8(g_shTopCover)+"\r\n");
-   FileWriteString(h,"sharpstate="+IntegerToString(g_shTopState)+"\r\n");
-   FileWriteString(h,"sharpcross="+g_shTopCross+"\r\n");
-   FileWriteString(h,"sharpentry="+g_shTopEntry+"\r\n");
-   FileWriteString(h,"vis9="+vis+"\r\n");
-   FileWriteString(h,"sess="+sess+"\r\n");
-   FileWriteString(h,"draw="+(g_drawArrays ? "1" : "0")+"\r\n");
-   FileWriteString(h,"page="+IntegerToString(g_page)+"\r\n");
-   FileWriteString(h,"collapsed="+(g_collapsed ? "1" : "0")+"\r\n");
-   FileWriteString(h,"showold="+(g_showOld ? "1" : "0")+"\r\n");
-   FileWriteString(h,"maxper="+IntegerToString(g_maxPer)+"\r\n");
-   FileWriteString(h,"scale="+DoubleToString(g_scale,2)+"\r\n");
-   FileWriteString(h,"scale_in="+DoubleToString(InpPanelScale,2)+"\r\n");
-   FileWriteString(h,"wscale="+DoubleToString(g_wscale,2)+"\r\n");
-   FileWriteString(h,"wscale_in="+DoubleToString(InpPanelWidthScale,2)+"\r\n");
-   FileWriteString(h,"pend="+(g_pendMode ? "1" : "0")+"\r\n");
-   FileWriteString(h,"slatr="+(g_slAtr ? "1" : "0")+"\r\n");
-   FileWriteString(h,"nywin="+(g_nyWinOn[0] ? "1" : "0")+(g_nyWinOn[1] ? "1" : "0")+"\r\n");
-   FileWriteString(h,"minihi="+(g_miniHi ? "1" : "0")+"\r\n");
-   FileWriteString(h,"minilo="+(g_miniLo ? "1" : "0")+"\r\n");
-   FileWriteString(h,"rbal="+D8(g_resetBal)+"\r\n");
-   FileWriteString(h,"rbal_in="+DoubleToString(InpInitialBalance,2)+"\r\n");
-   FileWriteString(h,"rstonr="+(g_resetOnRestart ? "1" : "0")+"\r\n");
+   body+=("plan7="+PlanSave()+"\r\n");
+   body+=("biasdir="+IntegerToString(g_bDir)+"\r\n");
+   body+=("biastf9="+IntegerToString(g_bTf)+"\r\n");
+   body+=("plantab="+IntegerToString(g_planTab)+"\r\n");
+   body+=("biasprob="+IntegerToString(g_bProb)+"\r\n");
+   body+=("models="+(g_modelOn[RP_M_NORMAL] ? "1" : "0")+(g_modelOn[RP_M_AGGR] ? "1" : "0")+(g_modelOn[RP_M_VAGGR] ? "1" : "0")+"\r\n");
+   body+=("autorun="+(g_autoRun ? "1" : "0")+"\r\n");
+   body+=("applyplan="+(g_applyPlan ? "1" : "0")+"\r\n");
+   body+=("newschart="+(g_newsOnChart ? "1" : "0")+"\r\n");
+   body+=("sharptf="+g_shTopTf+"\r\n");
+   body+=("sharptime="+g_shTopTime+"\r\n");
+   body+=("sharpohlc="+g_shTopOhlc+"\r\n");
+   body+=("sharporigin="+Sanitize(g_shTopOrigin)+"\r\n");
+   body+=("sharpcover="+D8(g_shTopCover)+"\r\n");
+   body+=("sharpstate="+IntegerToString(g_shTopState)+"\r\n");
+   body+=("sharpcross="+g_shTopCross+"\r\n");
+   body+=("sharpentry="+g_shTopEntry+"\r\n");
+   body+=("vis9="+vis+"\r\n");
+   body+=("sess="+sess+"\r\n");
+   body+=("draw="+(g_drawArrays ? "1" : "0")+"\r\n");
+   body+=("page="+IntegerToString(g_page)+"\r\n");
+   body+=("collapsed="+(g_collapsed ? "1" : "0")+"\r\n");
+   body+=("showold="+(g_showOld ? "1" : "0")+"\r\n");
+   body+=("maxper="+IntegerToString(g_maxPer)+"\r\n");
+   body+=("scale="+DoubleToString(g_scale,2)+"\r\n");
+   body+=("scale_in="+DoubleToString(InpPanelScale,2)+"\r\n");
+   body+=("wscale="+DoubleToString(g_wscale,2)+"\r\n");
+   body+=("wscale_in="+DoubleToString(InpPanelWidthScale,2)+"\r\n");
+   body+=("pend="+(g_pendMode ? "1" : "0")+"\r\n");
+   body+=("slatr="+(g_slAtr ? "1" : "0")+"\r\n");
+   body+=("nywin="+(g_nyWinOn[0] ? "1" : "0")+(g_nyWinOn[1] ? "1" : "0")+"\r\n");
+   body+=("minihi="+(g_miniHi ? "1" : "0")+"\r\n");
+   body+=("minilo="+(g_miniLo ? "1" : "0")+"\r\n");
+   body+=("rbal="+D8(g_resetBal)+"\r\n");
+   body+=("rbal_in="+DoubleToString(InpInitialBalance,2)+"\r\n");
+   body+=("rstonr="+(g_resetOnRestart ? "1" : "0")+"\r\n");
    //--- v1.8
-   FileWriteString(h,"stopday="+IntegerToString(g_stopDay)+"\r\n");
-   FileWriteString(h,"stopcnt="+IntegerToString(g_stopCnt[0])+","+IntegerToString(g_stopCnt[1])+"\r\n");
-   FileWriteString(h,"remdone="+g_remDone+"\r\n");
+   body+=("stopday="+IntegerToString(g_stopDay)+"\r\n");
+   body+=("stopcnt="+IntegerToString(g_stopCnt[0])+","+IntegerToString(g_stopCnt[1])+"\r\n");
+   body+=("remdone="+g_remDone+"\r\n");
 
-   FileClose(h);
+   SaveTextAtomic("state.txt",body);
   }
 
 //--- returns saved sim time (msc) or 0; fills settings

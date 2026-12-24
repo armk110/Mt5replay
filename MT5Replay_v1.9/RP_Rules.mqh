@@ -23,6 +23,8 @@ string RuStopsText();
 bool   RuTradeAllowed(string &msg);
 string RuScnResult(int st);
 double RuScnR(const SPos &p,double sl,double exitPx);
+double RuScnRAt(const SPos &p,double entry,double sl,double exitPx);
+double RuScnEntry(const SPos &p,int m);
 void   RuInitPos(SPos &p,bool filledNow);
 void   RuScnTick(int i);
 void   RuScnFill(SPos &p);
@@ -204,13 +206,29 @@ string RuScnResult(int st)
    return "-";
   }
 
-//--- R of a model: its own stop distance is 1R
-double RuScnR(const SPos &p,double sl,double exitPx)
+//--- R of a price move measured from the entry of the model itself (spec 6.2.2):
+//--- its own stop distance is 1R
+double RuScnRAt(const SPos &p,double entry,double sl,double exitPx)
   {
-   double d=MathAbs(p.entry-sl);
+   if(entry<=0.0)
+      entry=p.entry;
+   double d=MathAbs(entry-sl);
    if(d<=0.0 || exitPx<=0.0)
       return 0.0;
-   return (IsBuyType(p.type) ? exitPx-p.entry : p.entry-exitPx)/d;
+   return (IsBuyType(p.type) ? exitPx-entry : entry-exitPx)/d;
+  }
+
+//--- R of a model on the entry of the trade
+double RuScnR(const SPos &p,double sl,double exitPx)
+  {
+   return RuScnRAt(p,p.entry,sl,exitPx);
+  }
+
+//--- entry price recorded for model m (0 when the model has no level)
+double RuScnEntry(const SPos &p,int m)
+  {
+   double en=(m==RP_M_NORMAL ? p.nEn : (m==RP_M_AGGR ? p.aEn : p.vEn));
+   return (en>0.0 ? en : p.entry);
   }
 
 //--- index of the model that was really traded (-1 = none)
@@ -248,18 +266,19 @@ void RuInitPos(SPos &p,bool filledNow)
    p.nTraded=(p.scn=="Normal");
    p.aTraded=(p.scn=="AGGR");
    p.vTraded=(p.scn=="V-AGGR");
-   //--- a level on the wrong side of the entry is dropped (what-if only, never traded)
-   if(p.nSL>0.0 && (buy ? p.nSL>=p.entry : p.nSL<=p.entry))
+   //--- a level on the wrong side of the model's own entry is dropped (what-if only, never traded)
+   double nEn=(p.nEn>0.0 ? p.nEn : p.entry),aEn=(p.aEn>0.0 ? p.aEn : p.entry),vEn=(p.vEn>0.0 ? p.vEn : p.entry);
+   if(p.nSL>0.0 && (buy ? p.nSL>=nEn : p.nSL<=nEn))
       p.nSL=0.0;
-   if(p.aSL>0.0 && (buy ? p.aSL>=p.entry : p.aSL<=p.entry))
+   if(p.aSL>0.0 && (buy ? p.aSL>=aEn : p.aSL<=aEn))
       p.aSL=0.0;
-   if(p.vSL>0.0 && (buy ? p.vSL>=p.entry : p.vSL<=p.entry))
+   if(p.vSL>0.0 && (buy ? p.vSL>=vEn : p.vSL<=vEn))
       p.vSL=0.0;
-   if(p.nTP>0.0 && (buy ? p.nTP<=p.entry : p.nTP>=p.entry))
+   if(p.nTP>0.0 && (buy ? p.nTP<=nEn : p.nTP>=nEn))
       p.nTP=0.0;
-   if(p.aTP>0.0 && (buy ? p.aTP<=p.entry : p.aTP>=p.entry))
+   if(p.aTP>0.0 && (buy ? p.aTP<=aEn : p.aTP>=aEn))
       p.aTP=0.0;
-   if(p.vTP>0.0 && (buy ? p.vTP<=p.entry : p.vTP>=p.entry))
+   if(p.vTP>0.0 && (buy ? p.vTP<=vEn : p.vTP>=vEn))
       p.vTP=0.0;
    RuScnStart(p,filledNow);
    RuRoll();

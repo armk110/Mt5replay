@@ -1,10 +1,37 @@
 //+------------------------------------------------------------------+
 //| RP_Journal.mqh - trade journal CSV and events CSV (v1.9)          |
 //+------------------------------------------------------------------+
+//--- forward declarations (used before their definition below)
+int    JournalCountFields(string s);
+string SnapshotNA();
+
+//--- the last byte of a CSV is not a line break: a previous write was cut short,
+//--- a new row would be glued to the broken one
+bool TailTorn(string path)
+  {
+   int h=FileOpen(path,FILE_READ|FILE_BIN|FILE_SHARE_READ|FILE_SHARE_WRITE|FileFlagsCommon());
+   if(h==INVALID_HANDLE)
+      return false;
+   bool torn=true;
+   ulong sz=(ulong)FileSize(h);
+   if(sz==0)
+      torn=false;
+   else
+     {
+      uchar b[1];
+      if(FileSeek(h,(long)sz-1,SEEK_SET) && FileReadArray(h,b,0,1)==1)
+         torn=(b[0]!='\n');
+     }
+   FileClose(h);
+   return torn;
+  }
+
 //+------------------------------------------------------------------+
 int OpenAppend(string file,string header)
   {
-   int flags=FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FileFlagsCommon();
+   //--- checked before the handle is open, so the file is never opened twice at once
+   bool torn=TailTorn(RP_FOLDER+file);
+   int flags=FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE|FileFlagsCommon();
    int h=FileOpen(RP_FOLDER+file,flags);
    if(h==INVALID_HANDLE)
      {
@@ -13,6 +40,9 @@ int OpenAppend(string file,string header)
      }
    if(FileSize(h)==0)
       FileWriteString(h,header+"\r\n");
+   else
+      if(torn)
+         FileWriteString(h,"\r\n");      // close the broken line first, nothing is overwritten
    FileSeek(h,0,SEEK_END);
    return h;
   }
@@ -99,6 +129,15 @@ string JV(string v)
    return (v=="" ? "-" : v);
   }
 
+//--- quoted journal value: commas are allowed (inside the quotes), the quote itself is not
+string JQ(string v)
+  {
+   StringReplace(v,"\"","'");
+   StringReplace(v,"\r"," ");
+   StringReplace(v,"\n"," ");
+   return v;
+  }
+
 //--- one model block of the journal: entry, SL, TP, result, exit, R, traded
 string JournalModel(const SPos &p,int m)
   {
@@ -109,7 +148,8 @@ string JournalModel(const SPos &p,int m)
    double ex=(m==RP_M_NORMAL ? p.nExit : (m==RP_M_AGGR ? p.aExit : p.vExit));
    bool tr=(m==RP_M_NORMAL ? p.nTraded : (m==RP_M_AGGR ? p.aTraded : p.vTraded));
    string s=(en>0.0 ? Px(en) : "NA")+","+(sl>0.0 ? Px(sl) : "NA")+","+(tp>0.0 ? Px(tp) : "NA")+",";
-   s+=RuScnResult(st)+","+(ex>0.0 ? Px(ex) : "NA")+","+(sl>0.0 && ex>0.0 ? D2(RuScnR(p,sl,ex)) : "NA")+",";
+   s+=RuScnResult(st)+","+(ex>0.0 ? Px(ex) : "NA")+","+
+      (sl>0.0 && ex>0.0 ? D2(RuScnRAt(p,en,sl,ex)) : "NA")+",";
    s+=(tr ? "yes" : "no")+",";
    return s;
   }
@@ -119,7 +159,9 @@ string JournalModel(const SPos &p,int m)
 string JournalRow(const SPos &p,datetime closeTime,double closePrice,string reason)
   {
    double R=(p.initSL>0.0 ? MathAbs(p.entry-p.initSL) : 0.0);
-   double resR=(p.riskMoney>0.0 ? p.realized/p.riskMoney : 0.0);
+   bool hasR=(R>0.0 && p.filled>0);
+   bool hasRes=(hasR && p.riskMoney>0.0);
+   double resR=(hasRes ? p.realized/p.riskMoney : 0.0);
    string orig=(p.placed!=p.filled ? "pending" : "market");
    string s="";
    s+=IntegerToString(p.id)+","+p.sym+","+(p.type==RP_BUY ? "BUY" : "SELL")+","+orig+",";
@@ -127,11 +169,12 @@ string JournalRow(const SPos &p,datetime closeTime,double closePrice,string reas
    s+=Px(p.entry)+","+Px(p.initSL)+","+Px(p.initTP)+","+Px(p.sl)+","+Px(p.tp)+",";
    s+=LotStr(p.initLots)+","+D2(p.riskPct)+","+Mn(p.riskMoney)+","+Mn(p.comm)+","+Mn(p.realized)+",";
    s+=(p.plannedRR>0.0 ? D2(p.plannedRR) : "NA")+",";
-   s+=(R>0.0 ? D2(resR) : "NA")+","+(R>0.0 ? D2(p.mae/R) : "NA")+","+(R>0.0 ? D2(p.mfe/R) : "NA")+",";
+   //--- an order that never filled has no R, no MAE and no MFE
+   s+=(hasRes ? D2(resR) : "NA")+","+(hasR ? D2(p.mae/R) : "NA")+","+(hasR ? D2(p.mfe/R) : "NA")+",";
    s+=DoubleToString((p.filled>0 ? ((double)closeTime-(double)p.filled)/60.0 : 0.0),1)+",";
    s+=reason+","+Px(closePrice)+","+Mn(g_balance)+","+p.partials+",";
    s+=Sanitize(p.setup)+","+p.area+","+p.bias+","+p.arrTypes+","+p.arrTfs+",";
-   s+=IntegerToString(p.confCount)+","+p.confTfMax+",\""+p.notes+"\",";
+   s+=IntegerToString(p.confCount)+","+p.confTfMax+",\""+JQ(p.notes)+"\",";
    s+=JV(p.jBias)+","+JV(PlanProbText(g_bProb))+","+JV(p.jBiasR)+","+JV(p.jReact)+","+JV(p.jConf)+","+JV(p.jTarget)+","+JV(p.jStop)+","+JV(p.jPcPlan)+",";
    s+=JV(p.scn)+","+JV(p.altScn)+","+JV(p.pcLog)+","+JV(p.slLog)+",";
    s+=D2(MinRR())+","+(p.plannedRR>0.0 ? (RRBelowMin(p.plannedRR) ? "NO" : "YES") : "NA")+",";
@@ -146,7 +189,7 @@ string JournalRow(const SPos &p,datetime closeTime,double closePrice,string reas
    //--- better entry point (spec 10.3)
    s+=(p.worstPx>0.0 ? Px(p.worstPx) : "NA")+","+(p.worstT>0 ? TStrS(p.worstT) : "NA")+","+
       (p.worstPx>0.0 && p.initSL>0.0 ? D2(ReviewBetterR(p)) : "NA")+","+RuNearestArray(p.worstPx)+",";
-   s+=p.snap;
+   s+=(p.snap!="" ? p.snap : SnapshotNA());
    return s;
   }
 
@@ -173,6 +216,17 @@ int JournalCountFields(string s)
          n++;
      }
    return n;
+  }
+
+//--- placeholder snapshot with exactly the columns of SnapshotHeader(), used when a position
+//--- has no snapshot (an order that never filled): the journal row keeps its layout
+string SnapshotNA()
+  {
+   int n=JournalCountFields(SnapshotHeader());
+   string s="";
+   for(int i=0; i<n; i++)
+      s+=(i>0 ? "," : "")+"NA";
+   return s;
   }
 
 void JournalWriteTrade(const SPos &p,datetime closeTime,double closePrice,string reason)
