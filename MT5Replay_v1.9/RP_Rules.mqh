@@ -42,6 +42,8 @@ bool   RuRemStillValid();
 void   RuRemStep();
 void   RuRemRun(int which);
 void   RuCoverTick(int i);
+bool   RuCoverBlockOk(bool buy,double cOp,double cCl,double pOp,double pCl);
+bool   RuCoverCase2Ok(bool buy,double o,double h,double l,double c,double ccHi,double ccLo,double ccClose);
 void   RuCPHere();
 string RuImpName(int imp);
 bool   RuCurrencyWanted(string cur);
@@ -654,6 +656,35 @@ bool RuCoverEnabled(int i)
    return true;
   }
 
+//--- spec 7.3.3: the new M5 candle closes against the trade, at or beyond the open of the
+//--- previous candle, and the previous candle was in the trade direction (it becomes a block
+//--- against the trade)
+bool RuCoverBlockOk(bool buy,double cOp,double cCl,double pOp,double pCl)
+  {
+   bool against=(buy ? (cCl<cOp) : (cCl>cOp));
+   bool prevSame=(buy ? (pCl>pOp) : (pCl<pOp));
+   bool beyond=(buy ? (cCl<=pOp) : (cCl>=pOp));
+   return (against && prevSame && beyond);
+  }
+
+//--- spec 7.3.4 case 2: a later M5 candle closes against the trade, crosses the extreme of
+//--- the covering candle, closes beyond its close, is not a doji and its body is at least as
+//--- large as its largest wick
+bool RuCoverCase2Ok(bool buy,double o,double h,double l,double c,double ccHi,double ccLo,double ccClose)
+  {
+   double body=MathAbs(c-o);
+   double upW=h-MathMax(o,c);
+   double dnW=MathMin(o,c)-l;
+   double wick=MathMax(upW,dnW);
+   if(!(h>l))
+      return false;                                  // doji
+   if(body<wick-1e-12)
+      return false;                                  // body smaller than the largest wick
+   if(buy)
+      return (c<o && l<ccLo && c<ccClose);
+   return (c>o && h>ccHi && c>ccClose);
+  }
+
 void RuCoverTick(int i)
   {
    if(i<0 || i>=ArraySize(g_pos))
@@ -679,13 +710,7 @@ void RuCoverTick(int i)
          return;
       if(r[last].time<g_pos[i].filled)
          return;                            // only a candle formed after the entry counts
-      //--- spec 7.3.3: the new candle closes against the trade, at or beyond the open of the
-      //--- previous candle, and the previous candle was in the trade direction (so it becomes
-      //--- a block against the trade)
-      bool against=(buy ? (r[last].close<r[last].open) : (r[last].close>r[last].open));
-      bool prevSame=(buy ? (r[last-1].close>r[last-1].open) : (r[last-1].close<r[last-1].open));
-      bool beyond=(buy ? (r[last].close<=r[last-1].open) : (r[last].close>=r[last-1].open));
-      if(!(against && prevSame && beyond))
+      if(!RuCoverBlockOk(buy,r[last].open,r[last].close,r[last-1].open,r[last-1].close))
          return;
       g_pos[i].ccStage=1;
       g_pos[i].ccHi=r[last].high;
@@ -703,20 +728,8 @@ void RuCoverTick(int i)
    bool hunt=(buy ? (g_bid>g_pos[i].ccHi) : (g_ask<g_pos[i].ccLo));
    bool same=false;
    if(r[last].time>g_pos[i].ccBar)
-     {
-      double body=MathAbs(r[last].close-r[last].open);
-      double upW=r[last].high-MathMax(r[last].open,r[last].close);
-      double dnW=MathMin(r[last].open,r[last].close)-r[last].low;
-      double wick=MathMax(upW,dnW);
-      bool notDoji=(r[last].high>r[last].low);
-      bool bodyOk=(body>=wick-1e-12);
-      if(buy)
-         same=(r[last].close<r[last].open && r[last].low<g_pos[i].ccLo && r[last].close<g_pos[i].ccClose &&
-               notDoji && bodyOk);
-      else
-         same=(r[last].close>r[last].open && r[last].high>g_pos[i].ccHi && r[last].close>g_pos[i].ccClose &&
-               notDoji && bodyOk);
-     }
+      same=RuCoverCase2Ok(buy,r[last].open,r[last].high,r[last].low,r[last].close,
+                          g_pos[i].ccHi,g_pos[i].ccLo,g_pos[i].ccClose);
    if(!hunt && !same)
       return;
    g_pos[i].ccStage=2;

@@ -138,7 +138,28 @@ int RpSelfTest()
    int rf=JournalCountFields(JournalRow(z,0,0.0,"selftest"));
    StOk(hf>100,"journal.csv has more than 100 columns (got "+IntegerToString(hf)+")");
    StEq(rf,hf,"journal.csv header and row have the same column count");
-   //--- 8. helpers
+   //--- 8. Covering Candle predicates (spec 7.3.3 / 7.3.4)
+   //--- BUY trade: previous candle bullish, new candle bearish and closing at/below its open
+   StOk(RuCoverBlockOk(true,1.120,1.095,1.100,1.115),"buy: bearish candle closes below the previous open = covering candle");
+   StOk(!RuCoverBlockOk(true,1.090,1.110,1.100,1.115),"buy: a bullish candle is never the covering candle");
+   StOk(!RuCoverBlockOk(true,1.120,1.101,1.100,1.115),"buy: close above the previous open is not a block");
+   StOk(!RuCoverBlockOk(true,1.120,1.095,1.110,1.100),"buy: previous candle bearish = no opposing block");
+   //--- SELL trade is the mirror image
+   StOk(RuCoverBlockOk(false,1.100,1.125,1.120,1.105),"sell: bullish candle closes above the previous open = covering candle");
+   StOk(!RuCoverBlockOk(false,1.100,1.125,1.110,1.120),"sell: previous candle bullish = no opposing block");
+   //--- case 2 (spec 7.3.4): closes against the trade, crosses the low of the covering candle,
+   //--- closes below its close, body >= largest wick
+   StOk(RuCoverCase2Ok(true,1.104,1.1045,1.091,1.092,1.113,1.100,1.105),"buy case 2: bearish candle crosses the low, body >= wick");
+   StOk(!RuCoverCase2Ok(true,1.096,1.0965,1.091,1.0955,1.113,1.100,1.105),"buy case 2: tiny body (body < wick) is rejected");
+   StOk(!RuCoverCase2Ok(true,1.104,1.1045,1.101,1.102,1.113,1.100,1.105),"buy case 2: low did not cross the covering low");
+   StOk(!RuCoverCase2Ok(true,1.115,1.1152,1.0995,1.106,1.113,1.100,1.105),"buy case 2: close did not go below the covering close");
+   StOk(RuCoverCase2Ok(false,1.096,1.109,1.0955,1.108,1.108,1.100,1.105),"sell case 2: bullish candle crosses the high, body >= wick");
+   StOk(!RuCoverCase2Ok(false,1.096,1.109,1.0955,1.104,1.108,1.100,1.105),"sell case 2: close did not go above the covering close");
+   //--- CSV column counter: a comma inside quotes is one field
+   StEq(JournalCountFields("a,b,\"c,d\",e"),4,"JournalCountFields: quoted comma does not split a field");
+   StEq(JournalCountFields("a,b,c"),3,"JournalCountFields: three plain fields");
+   StEq(JournalCountFields(""),1,"JournalCountFields: an empty line is one field");
+   //--- 9. helpers
    StEq(RuParseMin("14:00",0),840,"RuParseMin 14:00 = 840");
    StOk(RuLimit()>=1,"stop limit >= 1");
    if(ArraySize(g_closed)>0)
