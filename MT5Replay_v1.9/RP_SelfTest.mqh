@@ -180,7 +180,8 @@ int RpSelfTest()
    z2.placed=1700000000;
    z2.filled=0;
    z2.snap="";
-   StEq(JournalCountFields(SnapshotNA()),hf,"SnapshotNA fills exactly the snapshot columns");
+   StEq(JournalCountFields(SnapshotNA()),JournalCountFields(SnapshotHeader()),
+        "SnapshotNA fills exactly the snapshot columns");
    StEq(JournalCountFields(JournalRow(z2,0,0.0,"not filled (selftest)")),hf,
         "a cancelled order (no snapshot) keeps the journal column count");
    //--- no R, no MAE and no MFE for an order that never filled

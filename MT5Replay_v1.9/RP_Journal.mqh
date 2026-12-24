@@ -38,6 +38,7 @@ int OpenAppend(string file,string header)
       Print("[Replay] cannot open ",file," error ",GetLastError());
       return INVALID_HANDLE;
      }
+   FileSeek(h,0,SEEK_END);                // FileOpen leaves the pointer at the start
    if(FileSize(h)==0)
       FileWriteString(h,header+"\r\n");
    else

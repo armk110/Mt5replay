@@ -147,7 +147,10 @@ def main():
     for tok in ['bool against=', 'bool prevSame=', 'bool beyond=']:
         bad += must(tok in rules, 'covering candle condition: ' + tok.strip('= '))
     bad += must('nTargets+nParts>=3' in review, 'REVIEW counts targets + partials (spec 10.2)')
-    bad += must('planItems>0 && planItems<3' in review, 'fewer than three planned items = PART/FAIL')
+    # spec 10.2: default overall = FAILED when the stop closed the trade, AS PLANNED with
+    # three or more planned items, PART/FAIL (1) otherwise
+    bad += must('int ov=1;' in review and 'if(bySL)' in review and 'else if(planItems>=3)' in review,
+                'overall default: SL = FAILED, 3+ planned items = AS PLANNED, fewer = PART/FAIL')
 
     print('journal completeness (spec 6.2.2)')
     bad += must('string JournalRow(' in journal, 'row builder is separate and testable')

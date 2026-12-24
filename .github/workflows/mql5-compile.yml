@@ -97,3 +97,29 @@ jobs:
           name: mql5-compile
           path: out/
           if-no-files-found: warn
+
+  selftest:
+    # Runs the EA's own self-test and the functional checks without MetaTrader:
+    # tests/harness compiles the real RP_*.mqh files against a small MQL5 stub.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and run the offline harness
+        run: python3 tests/harness/build.py
+
+      - name: Keep the harness log
+        if: always()
+        run: python3 tests/harness/build.py > harness.log 2>&1 || true
+
+      - name: Upload harness log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-log
+          path: |
+            harness.log
+            tests/harness/harness_files/**
+          if-no-files-found: warn

@@ -194,15 +194,15 @@ void ReviewSetDefaults(SClosed &c,const SPos &p)
             o=StringSubstr(o,0,k)+(bySL ? "0" : "2")+StringSubstr(o,k+1);
         }
      }
-   //--- Overall (spec 10.2): a fully failed trade is never a reversal
-   int ov=2;
-   if(bySL && c.resR<=-0.9)
+   //--- Overall (spec 10.2): a trade closed by the stop failed as a whole, three or
+   //--- more planned items that reached AS PLANNED make it AS PLANNED, fewer PART/FAIL.
+   //--- A fully failed trade is never "HUNT>PLAN" (never a reversal).
+   int ov=1;
+   if(bySL)
       ov=0;
-   else if(planItems>0 && planItems<3)
-      ov=1;                                  // fewer than three planned items: PART/FAIL
-   else if(partFail>0)
-      ov=1;
-   o=StringSubstr(o,0,1)+IntegerToString(ov)+StringSubstr(o,2);
+   else if(planItems>=3)
+      ov=2;
+   o=IntegerToString(ov)+StringSubstr(o,1);
    c.outc=o;
   }
 
