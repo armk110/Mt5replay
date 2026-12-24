@@ -1181,6 +1181,9 @@ int BuildPlan(int y)
       PTip("RP_B_TAGSEL","Apply plan to selected (spec 9.10): every PLAN change is copied to the selected open position / order");
       PTip("RP_B_PCLRALL","Switch every PLAN group OFF and clear the bias");
       y+=ROW_S;
+      PBtn("SELFT",0,y,332,"Self-test the tables and formulas (result: Experts log)",C_BTN,7);
+      PTip("RP_B_SELFT","Runs the internal checks of v1.9 (plan defaults, ON/OFF, model factors, R formulas, REVIEW defaults) and prints PASS/FAIL to the Experts log. Your PLAN is restored afterwards.");
+      y+=ROW_S;
      }
    PLabel("PINFO",0,y,"The plan is copied into each new order when it opens.",clrSilver,7);
    y+=18;
@@ -2193,6 +2196,15 @@ bool HandleButton(string name)
       SetMsg(g_applyPlan ? "Apply plan to selected: ON - every PLAN change is copied to the selected trade"
                          : "Apply plan to selected: off");
       PlanApplyToSelected();
+     }
+   else if(id=="SELFT")
+     {
+      rebuild=true;
+      int f=RpSelfTest();
+      if(f==0)
+         SetMsg("Self-test passed ("+IntegerToString(g_stPass)+" checks) - see the Experts log");
+      else
+         SetErr("Self-test: "+IntegerToString(f)+" of "+IntegerToString(g_stPass+g_stFail)+" checks FAILED - see the Experts log");
      }
    else if(id=="SHARP")
      {

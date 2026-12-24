@@ -334,6 +334,11 @@ Panel layout (v1.6)
 Every text on the panel is measured and fitted to its slot. Labels that are too long are shortened with `..`, and button texts use a smaller font when needed. The long status line no longer repeats the symbol (it is already in the title bar), and messages wrap onto two lines.
 Fonts follow A-/A+ but no longer grow with W+; they only shrink with W-. This, plus the fitting, removes the overlaps seen at some sizes. They were worst with Windows display scaling of 125–150%.
 `InpPanelSelfCheck` (default ON) measures the built panel after every rebuild. If anything overlaps or passes the panel edge, it prints the object names to the Experts log and shows an orange "Layout check" message. Please send that log line if you ever see it.
+Self-test: PLAN > MANAGE > "Self-test the tables and formulas" runs the internal checks
+(default plan tables, ON/OFF semantics, the three model factors, the R formulas, the
+REVIEW default outcomes) and prints PASS/FAIL lines to the Experts log; your PLAN is
+restored afterwards. `InpSelfTestOnStart=true` runs it on every start.
+
 6. Known limitations (v1.9)
 v1.9 was NOT compiled in MetaEditor and NOT run in MetaTrader 5 in this environment (no compiler available here). It was checked with two static tools that ship with this version: `tools/mql5check.py` (functions, structs, declarations, balanced blocks, known MQL5 calls) and `tools/spec_check.py` (the defaults, lists and switches the specification fixes). Both are clean. Please press F7 once in MetaEditor; if it reports anything, send the error list.
 v1.9: the Covering Candle needs M5 bars of the replay symbol. If the replay has no M5 data yet, the rule reports nothing and simply does not fire.

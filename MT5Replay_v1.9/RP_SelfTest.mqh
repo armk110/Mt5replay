@@ -1,0 +1,116 @@
+//+------------------------------------------------------------------+
+//| RP_SelfTest.mqh - v1.9 internal self-test                         |
+//|                                                                  |
+//| Runs the tables and the pure formulas inside MetaTrader itself and |
+//| prints PASS / FAIL lines to the Experts log. The current PLAN is    |
+//| saved and restored, so nothing of your work is lost.               |
+//| Press "Self-test" on PLAN > MANAGE (or call RpSelfTest() from the   |
+//| tester). With InpSelfTestOnStart=true it also runs in OnInit.       |
+//+------------------------------------------------------------------+
+int  g_stFail=0;
+int  g_stPass=0;
+
+void StOk(bool cond,string what)
+  {
+   if(cond)
+     {
+      g_stPass++;
+      return;
+     }
+   g_stFail++;
+   Print("[SELFTEST] FAIL: ",what);
+  }
+
+void StEq(int got,int want,string what)
+  {
+   StOk(got==want,what+" (got "+IntegerToString(got)+", want "+IntegerToString(want)+")");
+  }
+
+void StEqD(double got,double want,string what)
+  {
+   StOk(MathAbs(got-want)<=1e-9,what+" (got "+D2(got)+", want "+D2(want)+")");
+  }
+
+int RpSelfTest()
+  {
+   g_stFail=0;
+   g_stPass=0;
+   string savedPlan=PlanSave();
+   //--- 1. the default plan of spec 9.3 - 9.9
+   PlanLoadDefaults();
+   StEq(PlanCount(PG_BIAS),6,"bias reasons: six items");
+   StEq(PlanOnCount(PG_BIAS),6,"bias reasons: all ON");
+   StEq(g_ps[PIdx(PG_BIAS,0)].a,BR_HTF,"bias 1 = HTF reaction array");
+   StEq(g_ps[PIdx(PG_BIAS,0)].t,ICT_TF_D1,"bias 1 TF = Daily");
+   StEq(g_ps[PIdx(PG_BIAS,1)].a,BR_SHARP,"bias 2 = Sharp Candle");
+   StEq(g_ps[PIdx(PG_BIAS,5)].a,BR_PATH,"bias 6 = Path Clearance");
+   StEq(PlanCount(PG_REACT),7,"reaction arrays: seven items");
+   StEq(g_ps[PIdx(PG_REACT,3)].a,AN_PDEQ,"reaction 4 = PD/EQ");
+   StEq(PlanCount(PG_CONF),4,"confirmations: four MSS rows");
+   StEq(g_ps[PIdx(PG_CONF,0)].t,ICT_TF_M5,"MSS row 1 = M5");
+   StEq(g_ps[PIdx(PG_CONF,3)].t,ICT_TF_H1,"MSS row 4 = H1");
+   StEq(g_ps[PIdx(PG_CONF,2)].en,0,"MSS row 3 (M30) OFF");
+   StEq(g_ps[PIdx(PG_CONF,3)].en,0,"MSS row 4 (H1) OFF");
+   StEq(g_ps[PIdx(PG_CONF,0)].b,1,"MSS profile = AGGR (1)");
+   StEq(PlanCount(PG_TARGET),7,"targets: seven items");
+   StEq(g_ps[PIdx(PG_TARGET,5)].a,AN_PDH,"target 6 = PDH/PDL");
+   StEq(g_ps[PIdx(PG_TARGET,0)].c,0,"target timing = In NY window");
+   StEq(PlanCount(PG_STOP),1,"stops: one item");
+   StEq(g_ps[PIdx(PG_STOP,0)].c,4,"stop reason = Beyond liquidity");
+   StEq(PlanCount(PG_PART),1,"partials: one item");
+   StEq(g_ps[PIdx(PG_PART,0)].c,4,"partial = 50%");
+   StEq(g_ps[PIdx(PG_PART,0)].d,3,"partial at R = 2");
+   //--- 2. ON/OFF semantics: Clear keeps the rows, Defaults restores them
+   PlanClearGroup(PG_TARGET);
+   StEq(PlanCount(PG_TARGET),7,"Clear keeps the seven target rows");
+   StEq(PlanOnCount(PG_TARGET),0,"Clear switches every target OFF");
+   PlanDefaults(PG_TARGET);
+   StEq(PlanOnCount(PG_TARGET),7,"Defaults switches them back ON");
+   int added=PlanAdd(PG_TARGET);
+   StEq(added,7,"add appends at index 7");
+   StEq(PlanCount(PG_TARGET),8,"add makes eight targets");
+   PlanSlotDel(PG_TARGET,7);
+   StEq(PlanCount(PG_TARGET),7,"delete compacts back to seven");
+   //--- 3. the three models
+   StEqD(ModelFactor(RP_M_NORMAL),1.0,"Normal factor 1.0");
+   StEqD(ModelFactor(RP_M_AGGR),InpAggrFactor,"AGGR factor = InpAggrFactor");
+   StEqD(ModelFactor(RP_M_VAGGR),InpVAggrFactor,"V-AGGR factor = InpVAggrFactor");
+   //--- 4. R of a what-if model (own stop distance = 1R)
+   SPos t;
+   ZeroMemory(t);
+   t.type=RP_BUY;
+   t.entry=100.0;
+   t.nSL=99.0;
+   StEqD(RuScnR(t,99.0,102.0),2.0,"buy R: entry 100, SL 99, exit 102 = +2R");
+   StEqD(RuScnR(t,99.0,98.5),-1.5,"buy R: exit 98.5 = -1.5R");
+   t.type=RP_SELL;
+   StEqD(RuScnR(t,101.0,98.0),2.0,"sell R: entry 100, SL 101, exit 98 = +2R");
+   //--- 5. REVIEW default outcomes (spec 10.2)
+   SClosed c;
+   ZeroMemory(c);
+   c.rDist=1.0;
+   c.resR=-1.0;
+   c.reason="SL";
+   c.items="Overall (whole trade)~Target 1: OB H1~Stop 1: Lower-TF stop H1~Partial 1: At target array H1";
+   c.outc="";
+   c.scn="AGGR";
+   SPos pp;
+   ZeroMemory(pp);
+   pp.initSL=99.0;
+   pp.initTP=104.0;
+   pp.worstPx=99.0;
+   ReviewSetDefaults(c,pp);
+   StEq(ReviewOutcome(c,0),0,"Overall of a stopped trade = FAILED");
+   StEq(ReviewOutcome(c,2),0,"the default stop of a stopped trade = FAILED");
+   StEq(ReviewOutcome(c,1),1,"a target with fewer than three planned targets = PART>FAIL+REV");
+   //--- 6. helpers
+   StEq(RuParseMin("14:00",0),840,"RuParseMin 14:00 = 840");
+   StOk(RuLimit()>=1,"stop limit >= 1");
+   if(ArraySize(g_closed)>0)
+      StOk(ReviewItemCount(g_closed[0])>=1,"the first closed trade has REVIEW items");
+   //--- restore the plan the user had
+   PlanLoad(savedPlan);
+   Print("[SELFTEST] ",IntegerToString(g_stPass)," passed, ",IntegerToString(g_stFail)," failed");
+   return g_stFail;
+  }
+//+------------------------------------------------------------------+

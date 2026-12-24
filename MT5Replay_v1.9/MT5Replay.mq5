@@ -155,6 +155,7 @@ input int      InpStopLimit         = 2;           // Stops in one London / New 
 input bool     InpStopLimitBlock    = true;        // true = CONFIRM is refused at the limit, false = only a warning (see the open conflict note in README)
 input bool     InpAutoRun           = true;        // Auto: run the clear-cut management rules (14:00 NY, window end R>=1, Friday 15:30, AGGR 2R/1R, R:R=3, Covering Candle)
 input bool     InpReminders         = true;        // Reminders with a Run button for the rules that need judgement
+input bool     InpSelfTestOnStart   = false;       // Run the internal self-test when the EA starts (result in the Experts log)
 input string   InpCheckNY           = "14:00";     // NY time of the first-target check
 input string   InpWeekEndNY         = "15:30";     // Friday NY time: close the trades before the weekend
 input int      InpNewsLevel         = 2;           // News listed for the London / New York windows: 3 = red only, 2 = red + orange, 1 = also yellow
@@ -185,6 +186,7 @@ input color    InpMiniBear          = clrIndianRed;  // Bear candle colour
 #include "RP_Draw.mqh"
 #include "RP_Extras.mqh"
 #include "RP_Rules.mqh"
+#include "RP_SelfTest.mqh"
 #include "RP_Panel.mqh"
 
 //--- fresh attach: every array cell, the master switch and all sessions start OFF;
@@ -365,6 +367,8 @@ int OnInit()
    OverlayStep(true);
    if(g_planActive)
       PlanUpdate();
+   if(InpSelfTestOnStart)
+      RpSelfTest();
    return INIT_SUCCEEDED;
   }
 
