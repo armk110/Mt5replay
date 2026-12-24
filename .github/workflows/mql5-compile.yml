@@ -5,6 +5,8 @@ on:
     branches: [mt5replay-v1.9-final]
     paths:
       - 'MT5Replay_v1.9/**'
+      - 'tests/**'
+      - 'tools/**'
       - '.github/workflows/mql5-compile.yml'
   workflow_dispatch:
 
