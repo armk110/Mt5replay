@@ -288,7 +288,7 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $mt5 = 'C:\Program Files\MetaTrader 5'
           $ini = Join-Path $env:GITHUB_WORKSPACE 'tester.ini'
-          @('[Common]','Login=','[Tester]','Expert=MT5Replay\\MT5Replay','Symbol=RPTEST','Period=M5',
+          @('[Common]','Login=','[Tester]','Expert=MT5Replay\MT5Replay','Symbol=RPTEST','Period=M5',
             'Model=1','FromDate=2026.03.01','ToDate=2026.03.20','Optimization=0','ShutdownTerminal=1',
             'Report=rp_tester_report') | Out-File -FilePath $ini -Encoding ascii
           Get-Content $ini
@@ -327,5 +327,108 @@ jobs:
             tester-logs/**
             rp_tester_report.htm
             MT5Replay.mq5.log
+            RP_MakeSymbol.mq5.log
+          if-no-files-found: warn
+
+  mt5-chart:
+    # Loads the EA on a chart in a headless terminal (session 0: no desktop, so
+    # no panel clicks). It proves OnInit/OnTimer run; it does not prove the GUI.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MetaTrader 5 (silent)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe'
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\mt5setup.exe" -UseBasicParsing
+          Start-Process -FilePath "$env:RUNNER_TEMP\mt5setup.exe" -ArgumentList '/auto' -Wait
+          Start-Sleep -Seconds 15
+          Get-Process terminal64, metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Compile EA, symbol script and chart script
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $mt5 = 'C:\Program Files\MetaTrader 5'
+          $exp = Join-Path $mt5 'MQL5\Experts\Replay'
+          $scr = Join-Path $mt5 'MQL5\Scripts'
+          New-Item -ItemType Directory -Force -Path $exp, $scr | Out-Null
+          Copy-Item MT5Replay_v1.9\*.mq5 $exp -Force
+          Copy-Item MT5Replay_v1.9\*.mqh $exp -Force
+          Copy-Item tests\mt5\RP_MakeSymbol.mq5 $scr -Force
+          Copy-Item tests\mt5\RP_OpenChart.mq5 $scr -Force
+          $targets = @((Join-Path $exp 'MT5Replay.mq5'), (Join-Path $scr 'RP_MakeSymbol.mq5'), (Join-Path $scr 'RP_OpenChart.mq5'))
+          foreach ($src in $targets) {
+            $log = Join-Path $env:GITHUB_WORKSPACE ((Split-Path $src -Leaf) + '.log')
+            if (Test-Path $log) { Remove-Item $log -Force }
+            $margs = @('/portable', ('/compile:"' + $src + '"'), ('/log:"' + $log + '"'))
+            $p = Start-Process -FilePath (Join-Path $mt5 'MetaEditor64.exe') -ArgumentList $margs -Wait -PassThru
+            Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 1
+          }
+
+      - name: Create the chart template with the EA attached
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'C:\Program Files\MetaTrader 5\Profiles\Templates'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $tpl = @('<chart>', 'symbol=RPTEST', 'period_type=2', 'period_size=5', 'window_num=0',
+                   '<expert>', 'name=Replay\MT5Replay', 'flags=343', '</expert>', '</chart>')
+          $tpl | Out-File -FilePath (Join-Path $dir 'rp.tpl') -Encoding ascii
+          Get-Content (Join-Path $dir 'rp.tpl')
+
+      - name: Build the symbol, then attach the EA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $mt5 = 'C:\Program Files\MetaTrader 5'
+          $common = Join-Path $env:APPDATA 'MetaQuotes\Terminal\Common\Files\MT5Replay'
+          # 1) the custom symbol must exist before a chart can open it
+          $ini = Join-Path $env:GITHUB_WORKSPACE 'sym.ini'
+          @('[Common]','Login=','[StartUp]','Script=RP_MakeSymbol') | Out-File -FilePath $ini -Encoding ascii
+          $p = Start-Process -FilePath (Join-Path $mt5 'terminal64.exe') -ArgumentList @('/portable', ('/config:"' + $ini + '"')) -PassThru
+          for ($i = 0; $i -lt 30; $i++) { Start-Sleep -Seconds 3; if (Test-Path (Join-Path $common 'symbol_ready.txt')) { break } }
+          Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (Test-Path (Join-Path $common 'symbol_ready.txt')) { Get-Content (Join-Path $common 'symbol_ready.txt') }
+          # 2) open the chart and apply the template that carries the EA
+          $ini2 = Join-Path $env:GITHUB_WORKSPACE 'chart.ini'
+          @('[Common]','Login=','[Experts]','AllowLiveTrading=1','AllowDllImport=0','Enabled=1',
+            '[StartUp]','Script=RP_OpenChart') | Out-File -FilePath $ini2 -Encoding ascii
+          $p2 = Start-Process -FilePath (Join-Path $mt5 'terminal64.exe') -ArgumentList @('/portable', ('/config:"' + $ini2 + '"')) -PassThru
+          for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Seconds 5; if ($p2.HasExited) { break } }
+          Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (Test-Path (Join-Path $common 'chart_ready.txt')) { '--- chart_ready.txt ---'; Get-Content (Join-Path $common 'chart_ready.txt') }
+          else { '::warning::the chart script did not finish' }
+
+      - name: Show what the EA printed
+        if: always()
+        shell: pwsh
+        run: |
+          $mt5 = 'C:\Program Files\MetaTrader 5'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'chart-logs'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($p in @((Join-Path $mt5 'MQL5\Logs\*.log'), (Join-Path $mt5 'Logs\*.log'))) {
+            Get-ChildItem $p -ErrorAction SilentlyContinue | Copy-Item -Destination ($out + '\') -Force
+          }
+          Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
+          Get-ChildItem (Join-Path $out '*.log') -ErrorAction SilentlyContinue | ForEach-Object {
+            '=== ' + $_.Name + ' ==='
+            Get-Content $_.FullName -Tail 60
+          }
+
+      - name: Upload chart evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mt5-chart
+          path: |
+            chart-logs/**
+            MT5Replay.mq5.log
+            RP_OpenChart.mq5.log
             RP_MakeSymbol.mq5.log
           if-no-files-found: warn
