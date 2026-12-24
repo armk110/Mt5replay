@@ -412,14 +412,23 @@ jobs:
           $mt5 = 'C:\Program Files\MetaTrader 5'
           $out = Join-Path $env:GITHUB_WORKSPACE 'chart-logs'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          foreach ($p in @((Join-Path $mt5 'MQL5\Logs\*.log'), (Join-Path $mt5 'Logs\*.log'))) {
-            Get-ChildItem $p -ErrorAction SilentlyContinue | Copy-Item -Destination ($out + '\') -Force
-          }
-          Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
-          Get-ChildItem (Join-Path $out '*.log') -ErrorAction SilentlyContinue | ForEach-Object {
-            '=== ' + $_.Name + ' ==='
+          # MQL5\Logs (Experts tab) and Logs (terminal) share a file name, so they
+          # must go to different folders or one overwrites the other
+          $exp_out = Join-Path $out 'mql5-logs'
+          $term_out = Join-Path $out 'terminal-logs'
+          New-Item -ItemType Directory -Force -Path $exp_out, $term_out | Out-Null
+          Get-ChildItem (Join-Path $mt5 'MQL5\Logs\*.log') -ErrorAction SilentlyContinue |
+            Copy-Item -Destination ($exp_out + '\') -Force
+          Get-ChildItem (Join-Path $mt5 'Logs\*.log') -ErrorAction SilentlyContinue |
+            Copy-Item -Destination ($term_out + '\') -Force
+          $common = Join-Path $env:APPDATA 'MetaQuotes\Terminal\Common\Files\MT5Replay'
+          if (Test-Path (Join-Path $common 'trace.txt')) { Copy-Item (Join-Path $common 'trace.txt') $out -Force }
+          Get-ChildItem $out -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+          Get-ChildItem (Join-Path $out '*\*.log') -ErrorAction SilentlyContinue | ForEach-Object {
+            '=== ' + $_.Directory.Name + '/' + $_.Name + ' ==='
             Get-Content $_.FullName -Tail 60
           }
+          if (Test-Path (Join-Path $out 'trace.txt')) { '=== trace.txt ==='; Get-Content (Join-Path $out 'trace.txt') }
 
       - name: Upload chart evidence
         if: always()
